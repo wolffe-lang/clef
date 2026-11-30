@@ -49,7 +49,7 @@ second instruction database. The PDF itself is not vendored or modified.
 | Ubuntu | 24.04, manifest `a2d43bffc46670d7108bb3c0468c67c5557c4c92e83e1e34cbff1322ad1b94dc` | `ci/oracle-lock.json` |
 | GNU as / objdump / readelf / nm / ar | Ubuntu binutils 2.42 | exact versions, binary package URLs and SHA256 in that lock |
 | clang integrated assembler | Ubuntu clang 18.1.3 (1ubuntu1) | same lock |
-| wolf | 0.2.41, Linux x86-64 archive (release 458496472, bundled std `32a1cd06`) | `wolf-toolchain.toml`, SHA256 `e7ec4cde06db2f2235ae82e3dff1db06f6b8e37249c883a3a35bdee8c86b8c34` |
+| wolf | 0.2.42, Linux x86-64 archive (release 462649415, bundled std `d58f9e1c`) | `wolf-toolchain.toml`, SHA256 `6c4e02cefc1caf58b3fdf53364723ffac6d7be24c57ed6a739f7cf09271d179c` |
 | lupin | 0.1.63, Linux x86-64 archive (wolf-interp release 456389804) | same file, SHA256 `45e71c6f8f577f045312d58be28e70abd5f94f2160740043976da041501df554` |
 
 All 120 installed binary packages, including dependencies, are pinned. The container
