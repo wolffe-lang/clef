@@ -1,18 +1,39 @@
 #!/usr/bin/env python3
-import hashlib,pathlib,shutil,subprocess,tomllib
+import hashlib,pathlib,shutil,subprocess,sys,tomllib
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-pins=tomllib.loads((ROOT/'wolf-toolchain.toml').read_text())
-out=ROOT/'.wolf-bin';out.mkdir(exist_ok=True)
-for name,p in pins.items():
-    base=f'{name}-{p["version"]}-x86_64-unknown-linux-gnu'
-    archive=out/(base+'.tar.gz')
-    if not archive.exists():
-        subprocess.run(['curl','-fsSL','--retry','3',f'https://github.com/{p["repo"]}/releases/download/v{p["version"]}/{base}.tar.gz','-o',str(archive)],check=True)
-    for _ in range(2):
-        assert hashlib.sha256(archive.read_bytes()).hexdigest()==p['sha256'], f'{name}: archive digest mismatch'
-    stage=out/name
-    # Cached extracted binaries are not an integrity boundary: always restage.
-    if stage.exists(): shutil.rmtree(stage)
-    stage.mkdir()
-    subprocess.run(['tar','-xzf',str(archive),'-C',str(stage)],check=True)
-    print(f'{name}: {p["sha256"]} verified twice')
+
+
+def curl_argv(url,out,retry_delay=5):
+    """The download's command, one place, so a row can run exactly what the fetcher runs. Every error is retried
+    (GitHub has answered a release download with HTTP 618, which --retry alone does not count) and the time is bounded;
+    the archive's digest is still read twice and held to its pin, so a retried download is accepted only if it is the pinned one."""
+    return ['curl','-fsSL','--retry','3','--retry-all-errors','--retry-delay',str(retry_delay),'--connect-timeout','30','--max-time','600',url,'-o',str(out)]
+
+
+def download(url,out,retry_delay=5):
+    rc=subprocess.run(curl_argv(url,out,retry_delay)).returncode
+    if rc:
+        print(f'FETCH-FAILURE {url} curl-exit={rc}',file=sys.stderr)
+        raise SystemExit(2)
+
+
+def main():
+    pins=tomllib.loads((ROOT/'wolf-toolchain.toml').read_text())
+    out=ROOT/'.wolf-bin';out.mkdir(exist_ok=True)
+    for name,p in pins.items():
+        base=f'{name}-{p["version"]}-x86_64-unknown-linux-gnu'
+        archive=out/(base+'.tar.gz')
+        if not archive.exists():
+            download(f'https://github.com/{p["repo"]}/releases/download/v{p["version"]}/{base}.tar.gz',archive)
+        for _ in range(2):
+            assert hashlib.sha256(archive.read_bytes()).hexdigest()==p['sha256'], f'{name}: archive digest mismatch'
+        stage=out/name
+        # Cached extracted binaries are not an integrity boundary: always restage.
+        if stage.exists(): shutil.rmtree(stage)
+        stage.mkdir()
+        subprocess.run(['tar','-xzf',str(archive),'-C',str(stage)],check=True)
+        print(f'{name}: {p["sha256"]} verified twice')
+
+
+if __name__=='__main__':
+    main()
