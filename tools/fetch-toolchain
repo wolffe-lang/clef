@@ -24,7 +24,7 @@ def main():
         base=f'{name}-{p["version"]}-x86_64-unknown-linux-gnu'
         archive=out/(base+'.tar.gz')
         if not archive.exists():
-            download(f'https://github.com/{p["repo"]}/releases/download/v{p["version"]}/{base}.tar.gz',archive)
+            subprocess.run(['curl','-fsSL','--retry','3',f'https://github.com/{p["repo"]}/releases/download/v{p["version"]}/{base}.tar.gz','-o',str(archive)],check=True)
         for _ in range(2):
             assert hashlib.sha256(archive.read_bytes()).hexdigest()==p['sha256'], f'{name}: archive digest mismatch'
         stage=out/name
