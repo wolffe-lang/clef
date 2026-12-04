@@ -2,7 +2,7 @@
 # Invoke inside the pinned Linux oracle container, not on the host.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-W=${WOLF:-.wolf-bin/wolf/wolf-0.2.42-x86_64-unknown-linux-gnu/wolf}
+W=${WOLF:-.wolf-bin/wolf/wolf-0.2.44-x86_64-unknown-linux-gnu/wolf}
 L=${LUPIN:-.wolf-bin/lupin/lupin-0.1.63-x86_64-unknown-linux-gnu/lupin}
 mkdir -p target/object-tests/pure/object
 "$W" fmt --check src/object tests/object-cli
