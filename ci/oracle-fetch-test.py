@@ -192,10 +192,10 @@ def cold_refuses_warm(work):
     assert not f.attempts() and f.package.read_bytes() == BODY
 
 
-def policy():
-    script = ROOT / 'tools/in-container'
-    assert "if __name__ == '__main__':" in script.read_text(), 'no isolated fetch policy'
-    loader = SourceFileLoader('oracle_stage', str(script))
+def load_script(relpath):
+    script = ROOT / relpath
+    assert "if __name__ == '__main__':" in script.read_text(), f'no isolated policy in {relpath}'
+    loader = SourceFileLoader(script.name, str(script))
     spec = spec_from_loader(loader.name, loader)
     module = module_from_spec(spec)
     loader.exec_module(module)
@@ -208,7 +208,7 @@ def workflow_job(name):
 
 
 def fetch_budget(work):
-    mod = policy()
+    mod = load_script('tools/in-container')
     for name in ('linux', 'corpus'):
         minutes = int(re.search(r'^    timeout-minutes: (\d+)$', workflow_job(name), re.M)[1])
         assert 0 < mod.FETCH_SECONDS <= (minutes - 35) * 60, f'{name}: keep 35m outside the fetch budget'
@@ -259,12 +259,26 @@ def lock_links(_):
     assert (ROOT / 'ci/packages.sha256').read_text() == sums, 'package sum list disagrees with the lock'
 
 
+def lock_generator(_):
+    mod = load_script('tools/lock-packages.py')
+    stamp = '20261024T120000Z'
+    pool = 'pool/main/a/archive/package_2%2b3_amd64.deb'
+    expected = f'{SNAPSHOT}{stamp}/{pool}'
+    assert mod.snapshot_url('http://archive.ubuntu.com/ubuntu/' + pool, stamp) == expected
+    assert mod.snapshot_url('https://security.ubuntu.com/ubuntu/' + pool, stamp) == expected
+    for args in ([], ['--snapshot', '20260231T120000Z']):
+        p = subprocess.run([sys.executable, str(ROOT / 'tools/lock-packages.py'), *args],
+                           capture_output=True, text=True, timeout=5)
+        assert p.returncode == 2 and '--snapshot' in p.stderr, (p.returncode, p.stderr)
+
+
 ROWS = {'retired-live-url': retired_live_url, 'snapshot-retry-ladder': snapshot_retry_ladder,
         'snapshot-absent': snapshot_absent, 'unavailable': unavailable,
         'transient-exhausted': transient_exhausted, 'corrupt-download': corrupt_download,
         'corrupt-cache': corrupt_cache, 'offline-missing': offline_missing,
         'offline-build': offline_build, 'cold-refuses-warm': cold_refuses_warm,
-        'fetch-budget': fetch_budget, 'nightly-cold-wiring': nightly_cold_wiring, 'lock-links': lock_links}
+        'fetch-budget': fetch_budget, 'nightly-cold-wiring': nightly_cold_wiring, 'lock-links': lock_links,
+        'lock-generator-stamp': lock_generator}
 
 
 def main():
