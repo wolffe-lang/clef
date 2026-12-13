@@ -1,5 +1,5 @@
 {
-  "base": "localhost/clef-oracle:bce39162bc0b1e5e",
+  "base": "localhost/clef-oracle:234b92f53721dfd1",
   "packages": [
     {
       "name": "acl",
@@ -324,6 +324,6 @@
       "sha256": "cac4e59a66c834d19cae751c22ab3a0391c22f78010fd11aa2e3fe630e6bc0e0"
     }
   ],
-  "oracle_lock_sha256": "bce39162bc0b1e5e1fdde39ed4465de053839f43ab316d1b749c7cafd45434da",
+  "oracle_lock_sha256": "234b92f53721dfd16f25fbeca6b3a24eb910af9fd5307c35785e9e7b98b72cb7",
   "definition": "Binary-only extension of the exact oracle image for PAX integration; original oracle remains unchanged."
 }

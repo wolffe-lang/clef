@@ -1,21 +1,170 @@
 #!/usr/bin/env python3
-"""Build only from digest-checked binary packages; run pinned to allowed cores."""
-import hashlib,json,os,pathlib,shutil,subprocess,sys
-ROOT=pathlib.Path(__file__).resolve().parents[1]
-lock=json.loads((ROOT/'ci/oracle-lock.json').read_text())
-engine=os.environ.get('CLEF_ENGINE','podman');stage=ROOT/'target/container';stage.mkdir(parents=True,exist_ok=True)
-cores=os.environ.get('CLEF_CPUS') or ','.join(map(str,sorted(os.sched_getaffinity(0))[:4]))
-extras={p.name for p in stage.glob('*.deb')}-{p['filename'] for p in lock['packages']}
-if extras: raise SystemExit('unlisted binary packages in build context: '+', '.join(sorted(extras)))
-checks=[]
-for p in lock['packages']:
-    dest=stage/p['filename']
-    if not dest.exists(): subprocess.run(['curl','-fsSL','--retry','3',p['url'],'-o',str(dest)],check=True)
-    if hashlib.sha256(dest.read_bytes()).hexdigest()!=p['sha256']: raise SystemExit('package digest mismatch: '+p['filename'])
-    checks.append(p['sha256']+'  '+p['filename'])
-(stage/'sums').write_text('\n'.join(checks)+'\n')
-(stage/'Containerfile').write_text('FROM '+lock['base']+'\nCOPY . /packages\nARG CLEF_CPUS\nRUN taskset -c "$CLEF_CPUS" sh -ec \'cd /packages; sha256sum -c sums; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /packages/*.deb; rm -rf /packages\'\nENV LC_ALL=C\nWORKDIR /work\n')
-image='localhost/clef-oracle:'+hashlib.sha256((ROOT/'ci/oracle-lock.json').read_bytes()).hexdigest()[:16]
-subprocess.run([engine,'build','--network','none','--memory','12g','--build-arg','CLEF_CPUS='+cores,'-t',image,'-f',str(stage/'Containerfile'),str(stage)],check=True)
-cmd=[engine,'run','--rm','--memory','12g','-v',str(ROOT)+':/work','-w','/work',image,'taskset','-c',cores]+(sys.argv[1:] or ['tools/gate'])
-raise SystemExit(subprocess.run(cmd).returncode)
+"""Stage digest-checked debs, build without package network, and run on allowed cores."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+SNAPSHOT = re.compile(r'https://snapshot\.ubuntu\.com/ubuntu/\d{8}T\d{6}Z/(pool/[^?#]+)')
+LIVE = 'https://archive.ubuntu.com/ubuntu/'
+FETCH_SECONDS = 1500
+ATTEMPT_SECONDS = 90
+CONNECT_SECONDS = 10
+RETRY_PAUSES = (2, 4)
+
+
+class FetchFailure(Exception):
+    pass
+
+
+class BudgetExpired(Exception):
+    pass
+
+
+def digest(path):
+    with path.open('rb') as handle:
+        return hashlib.file_digest(handle, 'sha256').hexdigest()
+
+
+def attempt(url, partial, deadline):
+    remaining = min(ATTEMPT_SECONDS, deadline - time.monotonic())
+    if remaining < 0.001:
+        raise BudgetExpired
+    argv = ['curl', '-q', '-fsSL', '--proto', '=https', '--proto-redir', '=https',
+            '--max-redirs', '8', '--connect-timeout', f'{min(CONNECT_SECONDS, remaining):.3f}',
+            '--max-time', f'{remaining:.3f}', '--write-out', '%{http_code}', '-o', str(partial), url]
+    try:
+        result = subprocess.run(argv, stdout=subprocess.PIPE, text=True, timeout=remaining)
+    except subprocess.TimeoutExpired:
+        return 28, '000'
+    return result.returncode, result.stdout.strip()
+
+
+def download(row, dest, deadline):
+    name = row['filename']
+    match = SNAPSHOT.fullmatch(row['url'])
+    if not match:
+        raise FetchFailure(f'{name}: expected a dated Ubuntu snapshot URL')
+    urls = {'snapshot': row['url'], 'live': LIVE + match[1]}
+    first, second = RETRY_PAUSES
+    order = (('snapshot', 0), ('live', 0), ('snapshot', first), ('snapshot', second))
+    failures = []
+    snapshot_absent = False
+    # Do not publish a successful HTTP response or a partial transfer as a .deb.
+    with tempfile.NamedTemporaryFile(prefix='.fetch-', dir=dest.parent, delete=False) as file:
+        partial = Path(file.name)
+    try:
+        for source, delay in order:
+            if source == 'snapshot' and snapshot_absent:
+                continue
+            if delay:
+                if time.monotonic() + delay >= deadline:
+                    raise BudgetExpired
+                print(f'ORACLE-RETRY {name} {source} retry in {delay}s', file=sys.stderr, flush=True)
+                time.sleep(delay)
+            code, status = attempt(urls[source], partial, deadline)
+            if code == 0:
+                if digest(partial) != row['sha256']:
+                    raise FetchFailure(f'{name}: digest mismatch from {source}')
+                partial.replace(dest)
+                return source
+            failures.append(f'{source} curl-exit={code} HTTP={status or "000"}')
+            print(f'ORACLE-ATTEMPT {name}: {failures[-1]}', file=sys.stderr, flush=True)
+            if source == 'snapshot' and code == 22 and status in ('404', '410'):
+                snapshot_absent = True
+        raise FetchFailure(f'{name}: unavailable ({"; ".join(failures)})')
+    except BudgetExpired:
+        raise FetchFailure(f'{name}: fetch budget exhausted ({FETCH_SECONDS}s)') from None
+    except OSError as exc:
+        raise FetchFailure(f'{name}: {exc}') from None
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def check_packages(lock, stage, *, offline, require_empty):
+    stage.mkdir(parents=True, exist_ok=True)
+    if require_empty and any(stage.iterdir()):
+        raise FetchFailure(f'{stage}: cold fetch needs an empty directory')
+    packages = lock['packages']
+    extras = {p.name for p in stage.glob('*.deb')} - {p['filename'] for p in packages}
+    if extras:
+        raise FetchFailure('unlisted binary packages in build context: ' + ', '.join(sorted(extras)))
+    deadline = time.monotonic() + FETCH_SECONDS
+    counts = {'cache': 0, 'snapshot': 0, 'live': 0}
+    for row in packages:
+        name = row['filename']
+        dest = stage / name
+        if dest.is_symlink() or (dest.exists() and not dest.is_file()):
+            raise FetchFailure(f'{name}: cache entry is not a regular file')
+        if dest.exists():
+            if digest(dest) != row['sha256']:
+                raise FetchFailure(f'{name}: digest mismatch from cache')
+            source = 'cache'
+        else:
+            if offline:
+                raise FetchFailure(f'{name}: missing from offline cache')
+            source = download(row, dest, deadline)
+            print(f'ORACLE-PACKAGE {name} sha256={row["sha256"]} source={source}', flush=True)
+        counts[source] += 1
+    print(f'ORACLE-PACKAGES files={len(packages)} ' + ' '.join(f'{k}={n}' for k, n in counts.items()), flush=True)
+
+
+def build_and_run(raw, lock, stage, command, offline):
+    engine = os.environ.get('CLEF_ENGINE', 'podman')
+    cores = os.environ.get('CLEF_CPUS') or ','.join(map(str, sorted(os.sched_getaffinity(0))[:4]))
+    (stage / 'sums').write_text(''.join(f'{p["sha256"]}  {p["filename"]}\n' for p in lock['packages']))
+    recipe = stage / 'Containerfile'
+    recipe.write_text(f'''FROM {lock['base']}
+COPY *.deb sums /packages/
+ARG CLEF_CPUS
+RUN taskset -c "$CLEF_CPUS" sh -ec 'cd /packages; sha256sum -c sums; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-download --no-install-recommends /packages/*.deb; rm -rf /packages'
+ENV LC_ALL=C
+WORKDIR /work
+''')
+    image = 'localhost/clef-oracle:' + hashlib.sha256(raw).hexdigest()[:16]
+    build = subprocess.run([engine, 'build', '--network', 'none', '--memory', '12g', '--build-arg',
+                            'CLEF_CPUS=' + cores, '-t', image, '-f', str(recipe), str(stage)])
+    if build.returncode:
+        return build.returncode
+    run = [engine, 'run', '--rm', '--memory', '12g']
+    if offline:
+        run += ['--network', 'none']
+    run += ['-v', str(ROOT) + ':/work', '-w', '/work', image, 'taskset', '-c', cores]
+    return subprocess.run(run + command).returncode
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--fetch-only', action='store_true', help='stage packages without building an image')
+    mode.add_argument('--offline', action='store_true', help='use staged packages only and run without network')
+    parser.add_argument('--require-empty', action='store_true', help='refuse a nonempty package cache (fetch-only)')
+    parser.add_argument('command', nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    if args.require_empty and not args.fetch_only:
+        parser.error('--require-empty needs --fetch-only')
+    if args.fetch_only and args.command:
+        parser.error('--fetch-only does not run a command')
+    command = args.command[1:] if args.command[:1] == ['--'] else args.command
+    raw = (ROOT / 'ci/oracle-lock.json').read_bytes()
+    lock = json.loads(raw)
+    stage = ROOT / 'target/container'
+    try:
+        check_packages(lock, stage, offline=args.offline, require_empty=args.require_empty)
+    except (FetchFailure, OSError) as exc:
+        print(f'FETCH-FAILURE oracle-packages: {exc}', file=sys.stderr, flush=True)
+        return 2
+    if args.fetch_only:
+        return 0
+    return build_and_run(raw, lock, stage, command or ['tools/gate'], args.offline)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
