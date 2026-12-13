@@ -54,7 +54,7 @@ def download(row, dest, deadline):
         raise FetchFailure(f'{name}: expected a dated Ubuntu snapshot URL')
     urls = {'snapshot': row['url'], 'live': LIVE + match[1]}
     first, second = RETRY_PAUSES
-    order = (('snapshot', 0), ('live', 0), ('snapshot', first), ('snapshot', second))
+    order = (('live', 0),)
     failures = []
     snapshot_absent = False
     # Do not publish a successful HTTP response or a partial transfer as a .deb.
