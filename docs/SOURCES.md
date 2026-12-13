@@ -52,11 +52,23 @@ second instruction database. The PDF itself is not vendored or modified.
 | wolf | 0.2.44, Linux x86-64 archive (release 468557802, bundled std `20e8daba`) | `wolf-toolchain.toml`, SHA256 `2e241838169b101af336ed047301f9e56b6534c256a85f96b7d9ee001d6b85a1` |
 | lupin | 0.1.63, Linux x86-64 archive (wolf-interp release 456389804) | same file, SHA256 `45e71c6f8f577f045312d58be28e70abd5f94f2160740043976da041501df554` |
 
-All 120 installed binary packages, including dependencies, are pinned. The container
-is rebuilt with networking disabled after each package is checked against its hash.
-A package disappearing from its recorded URL is a hard fetch failure, not permission
-to upgrade. Both compiler archives are hashed twice before extraction. The wolf
-archive's bundled standard library and runtime archives stay paired with its binary.
+All 120 binary packages, including dependencies, are pinned. The lock records
+exact pool paths at the Ubuntu snapshot `20261024T120000Z`. If a snapshot
+request fails, staging may also ask the live archive for that same path. No
+response is accepted unless it matches the locked SHA256. Missing or mismatched
+bytes are named fetch failures, not permission to upgrade.
+
+`tools/in-container --fetch-only` stages packages without building. Fetches
+have a 10-second connect limit, a 90-second attempt limit, at most three
+snapshot attempts and one live attempt per file, and a 25-minute total fetch
+budget. After staging, the image build rechecks packages with networking
+disabled. When renewing the lock, run `tools/lock-packages.py --snapshot
+YYYYMMDDTHHMMSSZ` against a package cache and APT indexes prepared at the same
+snapshot. Update the package sum list and the integration lock's base and
+`oracle_lock_sha256` in the same change.
+
+Both compiler archives are hashed twice before extraction. The wolf archive's
+bundled standard library and runtime archives stay paired with its binary.
 
 `tools/oracle FILE.S` records both command lines and statuses, `readelf -SrsW`,
 `objdump -d -r --no-show-raw-insn`, and `objdump -s`. `--freestanding` adds clang's
@@ -77,9 +89,11 @@ context, not replacement encoding data: opcode rows remain at Volume 2 edition
 
 ## Kernel integration binaries
 
-`ci/integration-lock.json` extends the unchanged oracle image with 46 additional
+`ci/integration-lock.json` extends the oracle image with 46 additional
 SHA256-pinned binary packages, including QEMU 8.2.2, firmware and Ubuntu lld
-18.1.3. `tools/integration-image` checks each archive twice and builds offline.
+18.1.3. The oracle tag follows the oracle lock's SHA256, so even a URL-only
+change rekeys the integration base without changing the package bytes.
+`tools/integration-image` checks each archive twice and builds offline.
 The kernel linker executable SHA256 is
 `7ad9a0e8fe6d0e79b71172d731e33872c0274e49fceb7b516d774876d5a58ade`.
 The ISO's static lld 17.0.6 (`1217ca75f9df70439294844b2aba14895adc557e2514c6cdc76c4c6676a3757b`)
