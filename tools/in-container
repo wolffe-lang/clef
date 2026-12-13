@@ -77,6 +77,8 @@ def download(row, dest, deadline):
                 return source
             failures.append(f'{source} curl-exit={code} HTTP={status or "000"}')
             print(f'ORACLE-ATTEMPT {name}: {failures[-1]}', file=sys.stderr, flush=True)
+            if time.monotonic() >= deadline:
+                raise BudgetExpired
             if source == 'snapshot' and code == 22 and status in ('404', '410'):
                 snapshot_absent = True
         raise FetchFailure(f'{name}: unavailable ({"; ".join(failures)})')
