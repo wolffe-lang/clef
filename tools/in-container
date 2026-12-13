@@ -73,6 +73,7 @@ def download(row, dest, deadline):
             if code == 0:
                 if digest(partial) != row['sha256']:
                     raise FetchFailure(f'{name}: digest mismatch from {source}')
+                partial.chmod(0o644)  # allow APT's unprivileged worker to open the deb
                 partial.replace(dest)
                 return source
             failures.append(f'{source} curl-exit={code} HTTP={status or "000"}')

@@ -35,6 +35,9 @@ plan = json.loads(os.environ['TEST_PLAN'])[source]
 answer = plan[min(previous.count(source), len(plan) - 1)]
 if '--write-out' in args:
     print('200' if answer == 'corrupt' else answer, end='')
+if answer == 'short':
+    pathlib.Path(args[args.index('-o') + 1]).write_bytes(b'partial transfer')
+    sys.exit(28)
 if answer in (200, 'corrupt'):
     pathlib.Path(args[args.index('-o') + 1]).write_bytes(
         pathlib.Path(os.environ['TEST_BODY']).read_bytes() if answer == 200 else b'wrong bytes')
@@ -105,6 +108,7 @@ def retired_live_url(work):
     assert p.returncode == 0, f'exit={p.returncode} attempts={f.attempts()}; snapshot serves the locked bytes'
     assert f.attempts() == ['snapshot', 'live', 'snapshot'], f.attempts()
     assert f.package.read_bytes() == BODY
+    assert f.package.stat().st_mode & 0o044 == 0o044, 'APT must be able to read the staged deb'
     assert sorted(x.name for x in f.stage.iterdir()) == [f.package.name]
     assert 'ORACLE-PACKAGES files=1 cache=0 snapshot=1 live=0' in p.stdout
 
@@ -136,7 +140,7 @@ def unavailable(work):
 
 def transient_exhausted(work):
     f = Fixture(work)
-    p = f.run([503], [503], '--fetch-only')
+    p = f.run(['short'], [503], '--fetch-only')
     f.denied(p, 'unavailable')
     assert f.attempts() == ['snapshot', 'live', 'snapshot', 'snapshot'], f.attempts()
     assert not list(f.stage.iterdir()), 'failed fetch left a file in the cache'
@@ -234,6 +238,15 @@ def fetch_budget(work):
         else:
             raise AssertionError('fetch tried to proceed at exhausted set deadline')
         run.assert_not_called()
+    with patch.object(mod.time, 'monotonic', return_value=13), patch.object(mod, 'attempt', return_value=(28, '000')) as get:
+        try:
+            mod.download({'filename': 'file.deb', 'url': url}, out, deadline=13)
+        except mod.FetchFailure as exc:
+            assert str(exc).startswith('file.deb: fetch budget exhausted')
+        else:
+            raise AssertionError('expired deadline not named')
+        get.assert_called_once()
+        assert not list(out.parent.iterdir()), 'timeout left a partial package'
 
 
 def nightly_cold_wiring(_):
