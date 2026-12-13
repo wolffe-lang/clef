@@ -36,7 +36,12 @@ CLEF_ENGINE=docker tools/in-container tools/gate
 # CLEF_ENGINE=podman is the default.
 ```
 
-The **41 gates** check formatting, warning-denied builds, six compiled native
+To separate downloads from the build, run `tools/in-container --fetch-only`.
+Add `--require-empty` to check a cold start. With the digest-pinned Ubuntu
+base and the compiler archives already staged, `tools/in-container --offline
+tools/gate` refuses missing packages and runs the gates without networking.
+
+The **45 gates** check oracle package staging, formatting, warning-denied builds, six compiled native
 logic programs, checked/lupin execution, all source statements, expression and
 macro differentials, the ELF writer, instruction-table rows, layout/refusals,
 mutually dependent jump relaxation, assembly memory under a hard cap, the
@@ -164,7 +169,8 @@ rejects unsupported section/relocation features such as COMDAT and TLS.
 Unlabelled PRs run one cheap job. The `ci` or `full-matrix` label runs the full
 set: every assembler gate and the independent exhaustive oracle-corpus job.
 Trunk pushes run it only on cross-cutting paths; nightly and default dispatch
-still run the full set. Kernel/QEMU evidence is retained separately
+still run the full set. The nightly fetches and verifies all oracle packages
+without restoring the package cache. Kernel/QEMU evidence is retained separately
 under `notes/as01/kernel/`; it is not silently claimed as a GitHub CI job.
 
 ## Licence
