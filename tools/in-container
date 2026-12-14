@@ -124,10 +124,13 @@ def build_and_run(raw, lock, stage, command, offline):
     cores = os.environ.get('CLEF_CPUS') or ','.join(map(str, sorted(os.sched_getaffinity(0))[:4]))
     (stage / 'sums').write_text(''.join(f'{p["sha256"]}  {p["filename"]}\n' for p in lock['packages']))
     recipe = stage / 'Containerfile'
+    # Keep APT's local file acquisition enabled: --no-download can pass a
+    # bare .deb filename to the installer even when the input was absolute.
+    # The engine disables network access for the build's RUN instructions.
     recipe.write_text(f'''FROM {lock['base']}
 COPY *.deb sums /packages/
 ARG CLEF_CPUS
-RUN taskset -c "$CLEF_CPUS" sh -ec 'cd /packages; sha256sum -c sums; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-download --no-install-recommends /packages/*.deb; rm -rf /packages'
+RUN taskset -c "$CLEF_CPUS" sh -ec 'cd /packages; sha256sum -c sums; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /packages/*.deb; rm -rf /packages'
 ENV LC_ALL=C
 WORKDIR /work
 ''')
