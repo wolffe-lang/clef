@@ -183,7 +183,9 @@ def offline_build(work):
     assert run[0] == 'run' and run[run.index('--network') + 1] == 'none', run
     assert run[-2:] == ['tools/corpus', '--check'], run
     recipe = (f.stage / 'Containerfile').read_text()
-    assert 'sha256sum -c sums' in recipe and 'apt-get install -y --no-download' in recipe
+    assert 'sha256sum -c sums' in recipe
+    assert '--no-download' not in recipe, 'APT needs local file acquisition even with the network disabled'
+    assert 'apt-get install -y --no-install-recommends /packages/*.deb' in recipe
     assert 'ORACLE-PACKAGES files=1 cache=1 snapshot=0 live=0' in p.stdout
 
 
