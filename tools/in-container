@@ -14,7 +14,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = re.compile(r'https://snapshot\.ubuntu\.com/ubuntu/\d{8}T\d{6}Z/(pool/[^?#]+)')
 LIVE = 'https://archive.ubuntu.com/ubuntu/'
-FETCH_SECONDS = 1500
+FETCH_SECONDS = 2400
 ATTEMPT_SECONDS = 90
 CONNECT_SECONDS = 10
 RETRY_PAUSES = (2, 4)
