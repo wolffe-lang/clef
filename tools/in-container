@@ -130,7 +130,7 @@ def build_and_run(raw, lock, stage, command, offline):
     recipe.write_text(f'''FROM {lock['base']}
 COPY *.deb sums /packages/
 ARG CLEF_CPUS
-RUN taskset -c "$CLEF_CPUS" sh -ec 'cd /packages; sha256sum -c sums; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /packages/*.deb; rm -rf /packages'
+RUN taskset -c "$CLEF_CPUS" sh -ec 'cd /packages; sha256sum -c sums; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-download --no-install-recommends /packages/*.deb; rm -rf /packages'
 ENV LC_ALL=C
 WORKDIR /work
 ''')
