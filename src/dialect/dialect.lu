@@ -500,8 +500,28 @@ pub fn head(row: lex.Statement) -> Node ! {Syntax(lex.Failure)} {
     node
 }
 
+/// Index the same vocabulary used by `statement`, once for a sequence of statements.
+pub fn mnemonic_index() -> Map[str, bool] {
+    var index = Map[str, bool]()
+    for name in mnemonics() { index[name] = true }
+    index
+}
+
 /// Validate directive syntax or expanded instruction operands; no encoding is guessed.
 pub fn statement(row: lex.Statement) -> Node ! {Syntax(lex.Failure)} {
+    parse_statement(row, Map[str, bool](), false)?
+}
+
+/// Validate using an index from `mnemonic_index` without splitting the vocabulary again.
+pub fn statement_in(row: lex.Statement, index: Map[str, bool]) -> Node ! {Syntax(lex.Failure)} {
+    parse_statement(row, index, true)?
+}
+
+fn parse_statement(
+    row: lex.Statement,
+    index: Map[str, bool],
+    indexed: bool,
+) -> Node ! {Syntax(lex.Failure)} {
     var node = head(row)?
     if node.kind == "label" { return node }
     if node.kind == "directive" {
@@ -551,7 +571,8 @@ pub fn statement(row: lex.Statement) -> Node ! {Syntax(lex.Failure)} {
         }
         return node
     }
-    if !named(mnemonics(), node.name) {
+    let known = if indexed then (index[node.name] else false) else named(mnemonics(), node.name)
+    if !known {
         return Syntax(fail(row.origin, "unknown_mnemonic {node.name}: SDM vol.2 instruction set"))
     }
     for arg in node.arguments {
