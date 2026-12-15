@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Pin the original PAX NUL scan as a fixture and check its forms against GNU
+  as and objdump (clef#41). The forms already assemble; the census map and
+  assembler gate now cover them.
+
 ### Changed
 
 - The version is 0.1.0. The package manifest names it, `clef --version` prints
