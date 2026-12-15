@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assembler memory: generated sources under a hard address-space cap (clef#25).
+"""Assembler memory: generated sources under a hard address-space cap.
 
 Each row assembles a generated source with target/clef in a child limited by
 RLIMIT_AS, reads that child's own peak RSS from wait4 (never RUSAGE_CHILDREN),
@@ -11,7 +11,9 @@ The families:
 - interleaved-N: clef#25's reproducer, N labels each followed by `.byte 120`.
   Every directive operand is an expression evaluated against the symbol table.
 - registers-N: N register-only instructions, no labels and no expressions; it
-  isolates the per-instruction cost of choosing an encoding.
+  isolates the per-instruction cost of parsing and encoding.
+- mov-heavy-N: register-to-frame spills with local labels, shaped like ordinary
+  compiler output. The full witness is 43,803 lines without macros or large data.
 - operands-N: N blocks shaped like a compiler's output: a label, memory and
   immediate operands, a backward branch, a RIP-relative label operand and a
   forward jump. Both costs at once.
@@ -26,6 +28,7 @@ rows bound it instead.
 
 The measuring parent's own peak is printed beside each row.
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -63,18 +66,29 @@ def operands(n):
     return '\n'.join(lines) + '\n'
 
 
-# (row, family, size, source, bound on the child's peak RSS). Each bound is about twice the peak
-# measured with the fix and far under trunk's: there the table copy per expression and the alias
-# table per instruction took 143 MB at 750 pairs, 1.2 GB at 2,000 register instructions and 1.8 GB
-# at 500 blocks, and the larger sizes aborted.
+def mov_heavy(n):
+    lines = ['.text']
+    for i in range(n):
+        if i % 62 == 0:
+            lines.append(f'.Lspill{i // 62}:')
+        lines.append(f'\tmovq\t%r{8 + i % 8}, -{1024 + 8 * (i % 1024)}(%rbp)')
+    return '\n'.join(lines) + '\n'
+
+
+# (row, family, size, source, bound on the child's peak RSS). Interleaved and
+# operands retain the clef#25 ceilings. The tightened register bounds sit below
+# the clef#26 baseline peaks (110 and 425 MiB) but above the memory outside
+# prepare (roughly 32 and 110 MiB). The mov-heavy row must finish under the same
+# address-space cap as the other rows, with headroom below that cap.
 ROWS = [
     ('empty', 'empty', 0, '.text\nret\n', 32 * MIB),
     ('interleaved-750', 'interleaved', 750, interleaved(750), 64 * MIB),
     ('interleaved-3000', 'interleaved', 3000, interleaved(3000), 128 * MIB),
-    ('registers-2000', 'registers', 2000, registers(2000), 256 * MIB),
-    ('registers-8000', 'registers', 8000, registers(8000), 768 * MIB),
+    ('registers-2000', 'registers', 2000, registers(2000), 64 * MIB),
+    ('registers-8000', 'registers', 8000, registers(8000), 224 * MIB),
     ('operands-500', 'operands', 500, operands(500), 320 * MIB),
     ('operands-2000', 'operands', 2000, operands(2000), 1024 * MIB),
+    ('mov-heavy-43106', 'mov-heavy', 43106, mov_heavy(43106), 1536 * MIB),
 ]
 
 
@@ -106,7 +120,7 @@ def main():
         gas = subprocess.run(['as', '--64', str(src), '-o', str(gas_o)], capture_output=True, text=True, timeout=120)
         row = measure([CLEF, '--64', '-o', clef_o, src], stem)
         row.update(name=name, family=family, size=size, bound=bound, cap=CAP, gas_status=gas.returncode,
-                   source_bytes=len(source))
+                   source_bytes=len(source), source_sha256=hashlib.sha256(src.read_bytes()).hexdigest())
         reason = None
         if gas.returncode != 0:
             reason = 'oracle refused: ' + gas.stderr.strip()[:200]
