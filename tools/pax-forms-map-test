@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Bind the new PAX source shapes to existing SDM descriptor rows."""
+import json
+from pathlib import Path
+import re
+import runpy
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / 'tests/pax-forms'
+TABLE = ROOT / 'src/x86table'
+EXPECTED = {
+    'andq gpr64,gpr64': ('and', 'reg_rm'),
+    'bsfq gpr64,gpr64': ('bsf', 'rm_reg'),
+    'leaq mem[,gpr64,gpr64,1,disp],gpr64': ('lea', 'rm_reg'),
+    'movq mem[,gpr64,gpr64,1,disp],gpr64': ('mov', 'rm_reg'),
+    'notq gpr64': ('not', 'rm'),
+}
+
+
+def main():
+    observed = runpy.run_path(str(ROOT / 'tools/census'))['inventory'](FIXTURES)['forms']
+    pinned = json.loads((ROOT / 'census/org-asm.json').read_text())['forms']
+    missing = observed.keys() - pinned.keys()
+    if missing != EXPECTED.keys():
+        raise SystemExit(f'PAX fixture or census changed: {sorted(missing ^ EXPECTED.keys())}')
+    mapped = json.loads((TABLE / 'census-map.json').read_text())['forms']
+    table = [row.split('|') for row in re.findall(r'"([^"\n]+\|[^"\n]+)"', (TABLE / 'rows.lu').read_text())]
+    failed = False
+    for shape in sorted(missing):
+        mnemonic = shape.split()[0]
+        rows = [entry for entry in mapped if entry['observed_form'] == shape]
+        sites = observed[shape]
+        family, role = EXPECTED[shape]
+        hits = [row for row in table if row[4:7] == [family, role, '64'] and '64' in row[7].split(',')]
+        problems = []
+        if len(rows) != 1:
+            problems.append(f'expected one census-map entry, got {len(rows)}')
+        if len(hits) != 1:
+            problems.append(f'expected one SDM descriptor, got {len(hits)}')
+        if not problems:
+            volume, section, page, opcode = hits[0][:4]
+            expected = {'spelling': mnemonic, 'family': family, 'bits': 64, 'source_bits': 0,
+                        'origin': 'tests/pax-forms/pax-scan-nul.S',
+                        'site_count': len(sites), 'statements': sorted({site['text'] for site in sites}),
+                        'modes': [64], 'candidates': [{'family': family, 'role': role, 'bits': 64, 'mode': 64,
+                                                     'sdm': {'volume': volume, 'section': section,
+                                                             'page': page, 'opcode_row': opcode}}]}
+            problems.extend(f'{key} differs' for key, value in expected.items() if rows[0].get(key) != value)
+        failed |= bool(problems)
+        print(('FAIL' if problems else 'PASS') + ' pax-map ' + shape
+              + (': ' + '; '.join(problems) if problems else ''), flush=True)
+    return int(failed)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
