@@ -569,7 +569,11 @@ fn parse_statement(row: lex.Statement, index: Map[str, bool], indexed: bool) -> 
         }
         return node
     }
-    let known = if indexed then (index[node.name] else false) else named(mnemonics(), node.name)
+    let known = if indexed {
+        (index[node.name] else false) && named(mnemonics(), node.name)
+    } else {
+        named(mnemonics(), node.name)
+    }
     if !known {
         return Syntax(fail(row.origin, "unknown_mnemonic {node.name}: SDM vol.2 instruction set"))
     }
