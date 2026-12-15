@@ -5232,7 +5232,7 @@
       ]
     },
     {
-      "observed_form": "notq gpr64",
+      "observed_form": "notq gpr32",
       "spelling": "notq",
       "family": "not",
       "bits": 64,
