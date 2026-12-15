@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Independent PAX scan forms and the unmodified routine against GNU binutils."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+
+from disasmlib import assemble_chunks, clef_disassemble, objdump, parse
+from elf import ELF, differences
+
+ROOT = Path(__file__).resolve().parents[1]
+CLEF = ROOT / 'target/clef'
+OUT = ROOT / 'target/evidence/pax-forms'
+SCAN = ROOT / 'tests/pax-forms/pax-scan-nul.S'
+FORMS = {
+    'notq-reg': 'notq %rcx',
+    'bsfq-reg': 'bsfq %rdx, %rdx',
+    'andq-reg': 'andq %rcx, %rdx',
+    'andq-r9': 'andq %r9, %rdx',
+    'leaq-implicit-scale': 'leaq (%rdi,%rax), %rcx',
+    'movq-implicit-scale': 'movq (%rdi,%rax), %rcx',
+    'bsfq-memory': 'bsfq -8(%rbp), %r9',
+    'notq-r12': 'notq %r12',
+    'leaq-explicit-scale': 'leaq (%rdi,%rax,1), %rcx',
+    'movq-explicit-scale': 'movq (%rdi,%rax,1), %rcx',
+    # ModR/M base 5 requires a disp8 of zero; SIB index 4 with REX.X is r12.
+    'leaq-r13-r12': 'leaq (%r13,%r12), %r10',
+    # Base 4 requires a SIB; check both the implicit and explicit scale forms.
+    'movq-rsp-r12': 'movq (%rsp,%r12), %r10',
+    'movq-rsp-r12-explicit': 'movq (%rsp,%r12,1), %r10',
+    'movq-no-base': 'movq (,%rcx,1), %rdx',
+}
+EQUIVALENT = {
+    'leaq-explicit-scale': 'leaq-implicit-scale',
+    'movq-explicit-scale': 'movq-implicit-scale',
+    'movq-rsp-r12-explicit': 'movq-rsp-r12',
+}
+
+
+def assemble(tool, source, obj):
+    obj.unlink(missing_ok=True)
+    return subprocess.run([str(tool), '--64', str(source), '-o', str(obj)],
+                          capture_output=True, text=True, timeout=60)
+
+
+def text_bytes(path):
+    elf = ELF(path)
+    return next(elf.contents(section) for name, section in elf.sections if name == '.text')
+
+
+def compare(name, source, *, single, prior):
+    gas_o = OUT / (name + '.gas.o')
+    clef_o = OUT / (name + '.clef.o')
+    row = {'name': name, 'source_sha256': hashlib.sha256(source.read_bytes()).hexdigest()}
+    failures = []
+    for tag, tool, obj in (('gas', 'as', gas_o), ('clef', CLEF, clef_o)):
+        p = assemble(tool, source, obj)
+        row[tag + '_status'] = p.returncode
+        row[tag + '_diagnostic'] = p.stderr.strip()
+        if p.returncode != 0 or not obj.is_file():
+            failures.append(f'{tag} status {p.returncode}: {p.stderr.strip()}')
+        else:
+            row[tag + '_text'] = text_bytes(obj).hex()
+    if gas_o.is_file() and clef_o.is_file() and not failures:
+        row['differences'] = differences(ELF(gas_o), ELF(clef_o))
+        if row['differences']:
+            failures.append('ELF differs from GNU as')
+        again = OUT / (name + '.again.o')
+        p = assemble(CLEF, source, again)
+        if p.returncode or not again.is_file() or again.read_bytes() != clef_o.read_bytes():
+            failures.append('Clef object not deterministic')
+    if name in EQUIVALENT and not failures:
+        if row['clef_text'] != prior[EQUIVALENT[name]].get('clef_text'):
+            failures.append('explicit scale 1 differs from omitted scale')
+    if single and row['gas_status'] == 0 and gas_o.is_file():
+        # Decode oracle bytes, even when source assembly fails. A .byte fallback
+        # alone cannot pass: the instruction must also agree with pinned objdump.
+        expected = objdump(gas_o).get('.text', [])
+        status, dump, diag = clef_disassemble(gas_o)
+        actual = parse(dump).get('.text', [])
+        row.update(objdump=expected, clef_disassembly=actual, decode_diagnostic=diag)
+        if status or len(expected) != 1 or actual != expected:
+            failures.append('decode differs from objdump')
+        status, render, diag = clef_disassemble(gas_o, '--roundtrip')
+        (OUT / (name + '.roundtrip.S')).write_text(render)
+        data, messages = assemble_chunks(render.splitlines(), OUT, 'rt-' + name) if not status else (None, [diag])
+        row['roundtrip_diagnostics'] = messages
+        row['roundtrip_text'] = data.hex() if data is not None else None
+        if row['roundtrip_text'] != row['gas_text']:
+            failures.append('round trip differs from GNU as')
+    row['failures'] = failures
+    details = '; '.join(' '.join(f.splitlines()) for f in failures)
+    print(('FAIL' if failures else 'PASS') + ' ' + name + (' ' + details if details else ''), flush=True)
+    return row
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--assembly-only', action='store_true',
+                        help='check source assembly with a pre-disassembler Clef revision')
+    args = parser.parse_args()
+    OUT.mkdir(parents=True, exist_ok=True)
+    rows = {}
+    for name, line in FORMS.items():
+        source = OUT / (name + '.S')
+        source.write_text('.text\n' + line + '\n')
+        rows[name] = compare(name, source, single=not args.assembly_only, prior=rows)
+    rows['pax-scan-nul'] = compare('pax-scan-nul', SCAN, single=False, prior=rows)
+    (OUT / 'rows.json').write_text(json.dumps(rows, indent=2) + '\n')
+    passed = sum(not row['failures'] for row in rows.values())
+    print(f'pax-forms: {passed}/{len(rows)} differential rows', flush=True)
+    return int(passed != len(rows))
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
