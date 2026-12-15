@@ -118,10 +118,11 @@ fn prepare(text: str, file: str) -> Prepared ! Errors {
     let rows = expand.source(text, file) else |e| match e {
         Syntax(f) => { return Assembly(f) },
     }
+    let mnemonics = dialect.mnemonic_index()
     var nodes = List[dialect.Node]()
     var locals = Map[str, List[int]]()
     for i in 0..rows.len {
-        let node = dialect.statement(rows[i]) else |e| match e {
+        let node = dialect.statement_in(rows[i], mnemonics) else |e| match e {
             Syntax(f) => { return Assembly(f) },
         }
         for label in node.labels {
