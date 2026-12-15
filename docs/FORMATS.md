@@ -296,8 +296,13 @@ index built once per assembly (`x86table.alias_index`, `machine.choose_in`),
 never the whole alias table per instruction. The native machine frees nothing
 an assembly allocates until it ends, so a table rebuilt per expression or per
 instruction, in every pass, made memory grow with expressions times symbols and
-with instructions times the 670 alias rows. The `memory` gate
-(`tools/memory-test`) bounds both under a 2 GiB address-space cap.
+with instructions times the 670 alias rows. Preparation also checks expanded
+instructions against a mnemonic index built once per source instead of
+splitting the entire vocabulary for each instruction. The `memory` gate
+(`tools/memory-test`) compares output against GNU as under a 2 GiB address-space
+cap, including a 43,803-line register-to-frame spill fixture. The remaining
+layout-pass allocations and the superlinear label/byte series are separate
+from the mnemonic vocabulary.
 
 Limits are explicit: 100,000 expanded statements, macro depth 32, expression
 depth 128, `.set` dependency depth 256, and 64 layout passes plus one per
