@@ -19,6 +19,11 @@ PAX's 16-bit port access: PAX `boot/io.S` at pax `eb6592de` matches GNU as too.
 The padded directives and SDM LOCK families also cover all **29 valid assembly
 sources** at pax `3e28a8bc`; its deliberate invalid assembly fixture is checked
 as a shared refusal, not an object. Unsupported syntax or encodings are refused rather than guessed.
+The original PAX `pax_scan_nul` routine at `0684f80f` is a separate fixture:
+its section bytes, relocation tuples and symbols match GNU as. Individual
+rows cover 64-bit `notq`, register and memory `bsfq`, register `andq`, and
+`leaq` and `movq` with an omitted or explicit scale of one. Those rows also
+check decoding against GNU objdump and round-trip the instruction bytes.
 
 The native and release PAX kernel images built through clef are byte-identical
 to the GNU-as baseline and pass the four BIOS/UEFI test legs. The original
@@ -46,9 +51,9 @@ logic programs, checked/lupin execution, all source statements, expression and
 macro differentials, the ELF writer, instruction-table rows, layout/refusals,
 mutually dependent jump relaxation, assembly memory under a hard cap, the
 complete assembler corpus, padding/LOCK differentials, word-port rows,
-fenrir's compiler instruction envelope and scalar-double forms, and the
-disassembler's table, corpus and round-trip law. Results are written to `target/evidence/`; the executable is
-`target/clef`.
+fenrir's compiler instruction envelope and scalar-double forms, the original
+PAX scan forms, and the disassembler's table, corpus and round-trip law.
+Results are written to `target/evidence/`; the executable is `target/clef`.
 
 ```sh
 printf 'movq $4096, %%rsp\nret\n' > example.S
