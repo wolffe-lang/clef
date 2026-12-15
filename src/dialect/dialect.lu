@@ -517,11 +517,9 @@ pub fn statement_in(row: lex.Statement, index: Map[str, bool]) -> Node ! {Syntax
     parse_statement(row, index, true)?
 }
 
-fn parse_statement(
-    row: lex.Statement,
-    index: Map[str, bool],
-    indexed: bool,
-) -> Node ! {Syntax(lex.Failure)} {
+fn parse_statement(row: lex.Statement, index: Map[str, bool], indexed: bool) -> Node ! {
+    Syntax(lex.Failure),
+} {
     var node = head(row)?
     if node.kind == "label" { return node }
     if node.kind == "directive" {
