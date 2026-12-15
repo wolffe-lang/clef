@@ -6,9 +6,9 @@
     "census_spellings": 112,
     "census_forms": 189,
     "encoding_rows": 861,
-    "forms_with_candidates": 191,
+    "forms_with_candidates": 196,
     "aliases": 684,
-    "forms_outside_census": 2
+    "forms_outside_census": 7
   },
   "forms": [
     {
@@ -518,6 +518,36 @@
       ]
     },
     {
+      "observed_form": "andq gpr64,gpr64",
+      "spelling": "andq",
+      "family": "and",
+      "bits": 64,
+      "source_bits": 0,
+      "modes": [
+        64
+      ],
+      "candidates": [
+        {
+          "family": "and",
+          "role": "reg_rm",
+          "bits": 64,
+          "mode": 64,
+          "sdm": {
+            "volume": "2A",
+            "section": "3.3 AND",
+            "page": "3-78",
+            "opcode_row": "REX.W + 21 /r AND r/m64, r64"
+          }
+        }
+      ],
+      "site_count": 2,
+      "statements": [
+        "andq    %r9, %rdx",
+        "andq    %rcx, %rdx"
+      ],
+      "origin": "tests/pax-forms/pax-scan-nul.S"
+    },
+    {
       "observed_form": "andq immediate,gpr64",
       "spelling": "andq",
       "family": "and",
@@ -569,6 +599,35 @@
         "andq    $-16, %rsp",
         "andq    $7, %rcx"
       ]
+    },
+    {
+      "observed_form": "bsfq gpr64,gpr64",
+      "spelling": "bsfq",
+      "family": "bsf",
+      "bits": 64,
+      "source_bits": 0,
+      "modes": [
+        64
+      ],
+      "candidates": [
+        {
+          "family": "bsf",
+          "role": "rm_reg",
+          "bits": 64,
+          "mode": 64,
+          "sdm": {
+            "volume": "2A",
+            "section": "3.3 BSF",
+            "page": "3-125",
+            "opcode_row": "REX.W 0F BC /r BSF r64, r/m64"
+          }
+        }
+      ],
+      "site_count": 1,
+      "statements": [
+        "bsfq    %rdx, %rdx"
+      ],
+      "origin": "tests/pax-forms/pax-scan-nul.S"
     },
     {
       "observed_form": "btl immediate,gpr32",
@@ -2769,6 +2828,35 @@
       ]
     },
     {
+      "observed_form": "leaq mem[,gpr64,gpr64,1,disp],gpr64",
+      "spelling": "leaq",
+      "family": "lea",
+      "bits": 64,
+      "source_bits": 0,
+      "modes": [
+        64
+      ],
+      "candidates": [
+        {
+          "family": "lea",
+          "role": "rm_reg",
+          "bits": 64,
+          "mode": 64,
+          "sdm": {
+            "volume": "2A",
+            "section": "3.3 LEA",
+            "page": "3-605",
+            "opcode_row": "REX.W + 8D /r; destination operand-size independent of address-size"
+          }
+        }
+      ],
+      "site_count": 1,
+      "statements": [
+        "leaq    (%rdi,%rax), %rcx"
+      ],
+      "origin": "tests/pax-forms/pax-scan-nul.S"
+    },
+    {
       "observed_form": "leaq mem[,gpr64,gpr64,8,disp],gpr64",
       "spelling": "leaq",
       "family": "lea",
@@ -4598,6 +4686,35 @@
       ]
     },
     {
+      "observed_form": "movq mem[,gpr64,gpr64,1,disp],gpr64",
+      "spelling": "movq",
+      "family": "mov",
+      "bits": 64,
+      "source_bits": 0,
+      "modes": [
+        64
+      ],
+      "candidates": [
+        {
+          "family": "mov",
+          "role": "rm_reg",
+          "bits": 64,
+          "mode": 64,
+          "sdm": {
+            "volume": "2B",
+            "section": "4.3 MOV",
+            "page": "4-35",
+            "opcode_row": "REX.W + 8B /r; MOV rm_reg; operand encoding MR/RM p.4-36"
+          }
+        }
+      ],
+      "site_count": 1,
+      "statements": [
+        "movq    (%rdi,%rax), %rcx"
+      ],
+      "origin": "tests/pax-forms/pax-scan-nul.S"
+    },
+    {
       "observed_form": "movq mem[,gpr64,gpr64,8,disp],gpr64",
       "spelling": "movq",
       "family": "mov",
@@ -5113,6 +5230,35 @@
       "statements": [
         "nop"
       ]
+    },
+    {
+      "observed_form": "notq gpr64",
+      "spelling": "notq",
+      "family": "not",
+      "bits": 64,
+      "source_bits": 0,
+      "modes": [
+        64
+      ],
+      "candidates": [
+        {
+          "family": "not",
+          "role": "rm",
+          "bits": 64,
+          "mode": 64,
+          "sdm": {
+            "volume": "2B",
+            "section": "4.3 NOT",
+            "page": "4-168",
+            "opcode_row": "REX.W + F7 /2 NOT r/m64"
+          }
+        }
+      ],
+      "site_count": 1,
+      "statements": [
+        "notq    %rcx"
+      ],
+      "origin": "tests/pax-forms/pax-scan-nul.S"
     },
     {
       "observed_form": "orl immediate,gpr32",
