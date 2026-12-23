@@ -49,8 +49,8 @@ second instruction database. The PDF itself is not vendored or modified.
 | Ubuntu | 24.04, manifest `a2d43bffc46670d7108bb3c0468c67c5557c4c92e83e1e34cbff1322ad1b94dc` | `ci/oracle-lock.json` |
 | GNU as / objdump / readelf / nm / ar | Ubuntu binutils 2.42 | exact versions, binary package URLs and SHA256 in that lock |
 | clang integrated assembler | Ubuntu clang 18.1.3 (1ubuntu1) | same lock |
-| wolf | 0.2.44, Linux x86-64 archive (release 468557802, bundled std `20e8daba`) | `wolf-toolchain.toml`, SHA256 `2e241838169b101af336ed047301f9e56b6534c256a85f96b7d9ee001d6b85a1` |
-| lupin | 0.1.63, Linux x86-64 archive (wolf-interp release 456389804) | same file, SHA256 `45e71c6f8f577f045312d58be28e70abd5f94f2160740043976da041501df554` |
+| wolf | 0.2.48, Linux x86-64 archive (release 494772349, bundled std `20e8daba`) | `wolf-toolchain.toml`, SHA256 `1014260c459db67110a3f6973a50772313cb972e0bb02b2c4c764ca676fd89bf` |
+| lupin | 0.1.64, Linux x86-64 archive (wolf-interp release 482260134) | `wolf-toolchain.toml`, SHA256 `4a88f2af64298e8972f65052ddf438ac4e9a5dbd52cd0423b32de88267aea882` |
 
 All 120 binary packages, including dependencies, are pinned. The lock records
 exact pool paths at the Ubuntu snapshot `20261024T120000Z`. If a snapshot
