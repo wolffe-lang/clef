@@ -1,8 +1,8 @@
 [wolf]
-version = "0.2.44"
+version = "0.2.48"
 repo = "wolffe-lang/wolf-lang"
-sha256 = "2e241838169b101af336ed047301f9e56b6534c256a85f96b7d9ee001d6b85a1"
+sha256 = "1014260c459db67110a3f6973a50772313cb972e0bb02b2c4c764ca676fd89bf"
 [lupin]
-version = "0.1.63"
+version = "0.1.64"
 repo = "wolffe-lang/wolf-interp"
-sha256 = "45e71c6f8f577f045312d58be28e70abd5f94f2160740043976da041501df554"
+sha256 = "4a88f2af64298e8972f65052ddf438ac4e9a5dbd52cd0423b32de88267aea882"
