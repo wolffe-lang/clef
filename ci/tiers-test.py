@@ -96,6 +96,10 @@ for path in ("src/object/store.lu", "src/oid/oid.lu", "src/index/index.lu", "src
     p = plan([path], event="pull_request", action="synchronize")
     say(p["tier"] == "pr" and p["jobs"] == PR, "T2 object gate path " + path)
 gate = open(os.path.join(ROOT, "tools", "gate")).read()
+pin_check = "subprocess.run([sys.executable,'-I','ci/toolchain-pin-test.py'],check=True)"
+fetch = "subprocess.run(['tools/fetch-toolchain'],check=True)"
+say(pin_check in gate and fetch in gate and gate.index(pin_check) < gate.index(fetch),
+    "T2 toolchain pin check runs before archive staging")
 say("tools/differ-test" in gate, "T2 independent differ integration gate is mandatory")
 say("tools/proof-test" in gate, "T2 proof integration gate is mandatory")
 for required in ("tools/table-test", "tools/assembler-test", "tools/expansion-test", "tools/layout-test", "tests/object-cli/run", "tools/native-logic-test"):
