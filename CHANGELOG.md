@@ -16,6 +16,9 @@
 
 ### Fixed
 
+- Assembly holds less memory (clef#26, clef#32). Each layout pass gives its
+  working memory back when it ends, and each instruction gives back what was
+  used to encode it. Output bytes, listings and diagnostics are unchanged.
 - Accept ordinary and macro-expanded sources above 100,000 statements (clef#39).
   Report a repeating active macro call as a cycle instead of waiting for the
   expansion-depth guard.

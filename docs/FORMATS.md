@@ -304,7 +304,8 @@ statement in a scratch region and keeps only the node fields layout uses;
 raw instruction arguments remain in the expanded source instead of in two
 places. Each layout pass works in a scratch region, and only what the next pass
 or the output reads is copied out of it; a finished pass's own copy is still held
-until the assembly ends. The `memory` gate (`tools/memory-test`) compares
+until the assembly ends. Inside a pass each instruction is encoded in a region of
+its own, and only its bytes, unresolved fields and operand facts are copied out. The `memory` gate (`tools/memory-test`) compares
 objects against GNU as under a 2 GiB address-space cap, checks the bytes held
 per instruction at two register-only sizes and covers a 43,803-line
 register-to-frame spill fixture.
