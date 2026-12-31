@@ -4,6 +4,7 @@ use dialect
 use lex
 
 fn main() -> int ! {Syntax(lex.Failure), bad_operands, bad_register} {
+    register_spellings()
     let rows = lex.source(
         "# comment\n.text; 1: movb $'#', %al /* two\n lines */; .ascii \"#;/*,*/\"\n",
         "case.S",
@@ -120,4 +121,95 @@ fn main() -> int ! {Syntax(lex.Failure), bad_operands, bad_register} {
         "dialect: comments, strings, origins, labels, 24 directives, registers, operands and named refusals pass",
     )
     0
+}
+
+fn expect(name: str, canonical: str, family: str, bits: int, code: int, high: bool, rex: bool) {
+    let r = dialect.register(name) else {
+        eprint("register refused {name}")
+        assert(false)
+        return
+    }
+    assert(r.name == canonical)
+    assert(r.family == family)
+    assert(r.bits == bits)
+    assert(r.code == code)
+    assert(r.high8 == high)
+    assert(r.rex8 == rex)
+}
+
+fn register_spellings() {
+    let groups = [
+        "%al %cl %dl %bl %spl %bpl %sil %dil",
+        "%ax %cx %dx %bx %sp %bp %si %di",
+        "%eax %ecx %edx %ebx %esp %ebp %esi %edi",
+        "%rax %rcx %rdx %rbx %rsp %rbp %rsi %rdi",
+    ]
+    let widths = [8, 16, 32, 64]
+    for group in 0..groups.len {
+        let names = groups[group].words()
+        for code in 0..names.len {
+            expect(
+                names[code],
+                names[code],
+                "gpr",
+                widths[group],
+                code,
+                false,
+                group == 0 && code >= 4,
+            )
+        }
+    }
+    let high = ["%ah", "%ch", "%dh", "%bh"]
+    for i in 0..high.len { expect(high[i], high[i], "gpr", 8, i + 4, true, false) }
+    let suffixes = ["b", "w", "d", ""]
+    for code in 8..16 {
+        for i in 0..suffixes.len {
+            let name = "%r{code}{suffixes[i]}"
+            expect(name, name, "gpr", widths[i], code, false, i == 0)
+        }
+    }
+    for code in 0..16 {
+        let name = "%xmm{code}"
+        expect(name, name, "xmm", 128, code, false, false)
+    }
+    for code in 0..9 {
+        let name = "%cr{code}"
+        expect(name, name, "control", 64, code, false, false)
+    }
+    for code in 0..8 {
+        let canonical = "%db{code}"
+        expect(canonical, canonical, "debug", 64, code, false, false)
+        expect("%dr{code}", canonical, "debug", 64, code, false, false)
+    }
+    let seg = ["%es", "%cs", "%ss", "%ds", "%fs", "%gs"]
+    for code in 0..seg.len { expect(seg[code], seg[code], "segment", 16, code, false, false) }
+    expect("%riz", "%riz", "zero", 64, 4, false, false)
+    expect("%eiz", "%eiz", "zero", 32, 4, false, false)
+    expect("%rip", "%rip", "ip", 64, 5, false, false)
+    for wrong in [
+        "",
+        "rax",
+        "%RAX",
+        "%r",
+        "%r7b",
+        "%r08",
+        "%r8q",
+        "%r16",
+        "%r100",
+        "%xmm",
+        "%xmm01",
+        "%xmm16",
+        "%cr9",
+        "%cr00",
+        "%db8",
+        "%dr08",
+        "%ip",
+        "%eip",
+        "%rizd",
+        "%r8é",
+    ] {
+        let _ = dialect.register(wrong) else { continue }
+        assert(false)
+    }
+    print("REGISTER 118 accepted spellings, 20 named near misses")
 }
