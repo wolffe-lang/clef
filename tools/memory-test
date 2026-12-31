@@ -81,9 +81,9 @@ def mov_heavy(n):
 
 # (row, family, size, source, bound on the child's peak RSS). Interleaved and
 # operands retain the clef#25 ceilings. The register bounds sit below the
-# clef#26 baseline peaks (110 and 425 MiB). The mov-heavy bound holds each pass to
-# what it keeps: with every instruction's working memory held to the end of its
-# pass it peaks near 380 MiB.
+# clef#26 baseline peaks (110 and 425 MiB). The mov-heavy and operands-2000 bounds
+# hold what parsing keeps: a preparation that rebuilds every statement with a
+# symbol in it peaks near 265 and 68 MiB.
 ROWS = [
     ('empty', 'empty', 0, '.text\nret\n', 32 * MIB),
     ('interleaved-750', 'interleaved', 750, interleaved(750), 64 * MIB),
@@ -91,8 +91,8 @@ ROWS = [
     ('registers-2000', 'registers', 2000, registers(2000), 64 * MIB),
     ('registers-8000', 'registers', 8000, registers(8000), 224 * MIB),
     ('operands-500', 'operands', 500, operands(500), 320 * MIB),
-    ('operands-2000', 'operands', 2000, operands(2000), 1024 * MIB),
-    ('mov-heavy-43106', 'mov-heavy', 43106, mov_heavy(43106), 290 * MIB),
+    ('operands-2000', 'operands', 2000, operands(2000), 62 * MIB),
+    ('mov-heavy-43106', 'mov-heavy', 43106, mov_heavy(43106), 225 * MIB),
 ]
 
 
