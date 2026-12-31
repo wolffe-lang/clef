@@ -155,9 +155,10 @@ pub fn lookup_in(forms: List[Form], family: str, role: str, bits: int, mode: int
 } {
     if mode != 32 && mode != 64 { return unknown_form }
     for form in forms {
-        if form.family == family &&
+        // The width is an integer and rules out most rows before either string is compared.
+        if form.bits == bits &&
+            form.family == family &&
             form.role == role &&
-            form.bits == bits &&
             (
                 form.modes == "32,64" ||
                     mode == 32 && form.modes == "32" ||
