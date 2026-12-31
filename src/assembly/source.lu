@@ -114,6 +114,46 @@ fn remember(mut out: List[str], mut seen: Map[str, bool], name: str) {
     (mut out).push(name)
 }
 
+// Keep only what layout reads. Raw instruction arguments remain in the
+// corresponding expanded row; directives still carry their argument list.
+fn prepared_node(row: lex.Statement, mnemonics: Map[str, bool]) -> dialect.Node ! Errors {
+    var kept = dialect.Node {
+        origin: lex.Origin { file: "", line: 0, chain: "" },
+        labels: [],
+        kind: "",
+        name: "",
+        arguments: [],
+        operands: [],
+        prefixes: [],
+    }
+    var refused = false
+    var diagnostic = lex.Failure { origin: copy kept.origin, reason: "" }
+    region statement_scratch {
+        var node = dialect.statement_in(row, mnemonics) else |e| match e {
+            Syntax(f) => {
+                refused = true
+                diagnostic = copy f
+                copy kept
+            },
+        }
+        if !refused {
+            if node.kind == "instruction" {
+                node.arguments = []
+                for i in 0..node.operands.len { node.operands[i].text = "" }
+            }
+            kept = copy node
+        }
+    }
+    if refused { return Assembly(diagnostic) }
+    kept
+}
+
+fn has_symbol_work(node: dialect.Node) -> bool {
+    if node.kind != "instruction" || node.labels.len != 0 { return true }
+    for op in node.operands { if op.kind != "register" { return true } }
+    false
+}
+
 fn prepare(text: str, file: str) -> Prepared ! Errors {
     let rows = expand.source(text, file) else |e| match e {
         Syntax(f) => { return Assembly(f) },
@@ -122,9 +162,7 @@ fn prepare(text: str, file: str) -> Prepared ! Errors {
     var nodes = List[dialect.Node]()
     var locals = Map[str, List[int]]()
     for i in 0..rows.len {
-        let node = dialect.statement_in(rows[i], mnemonics) else |e| match e {
-            Syntax(f) => { return Assembly(f) },
-        }
+        let node = prepared_node(rows[i], mnemonics)?
         for label in node.labels {
             if label.starts_with(".Lclef.numeric.") {
                 return Assembly(failure(node.origin, "reserved_numeric_label_prefix: GNU as §5.3"))
@@ -145,6 +183,7 @@ fn prepare(text: str, file: str) -> Prepared ! Errors {
     var definitions = Map[str, bool]()
     var label_order = Map[str, int]()
     for i in 0..nodes.len {
+        if !has_symbol_work(nodes[i]) { continue }
         var node = copy nodes[i]
         for j in 0..node.labels.len {
             var name = node.labels[j]
