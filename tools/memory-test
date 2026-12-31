@@ -2,8 +2,8 @@
 """Assembler memory: generated sources under a hard address-space cap.
 
 Each row assembles a generated source with target/clef in a child limited by
-RLIMIT_AS, reads that child's own peak RSS from wait4 (never RUSAGE_CHILDREN),
-and compares sections, relocations and structural symbols with the pinned GNU
+RLIMIT_AS, reads that child's own peak RSS from a small wait4 parent (never
+RUSAGE_CHILDREN), and compares sections, relocations and structural symbols with the pinned GNU
 as. A row fails by name, `FAIL <row> <reason>`, when clef exits nonzero under
 the cap, differs from GNU as, or peaks above the row's bound.
 
@@ -26,13 +26,14 @@ no growth row: with the copy gone its memory still grows about seven times at
 four times the pairs, a residual this change does not explain; its two size
 rows bound it instead.
 
-The measuring parent's own peak is printed beside each row.
+The two register sizes each hold a bytes-per-instruction bound above the
+empty-source peak. The unfixed parser predicts about 22,700 bytes at each
+size in a Linux release build, above the 18 KiB test budget. A growth ratio
+alone lets that linear but large per-instruction cost pass.
 """
 import hashlib
 import json
-import os
 import pathlib
-import resource
 import subprocess
 import sys
 
@@ -42,11 +43,13 @@ from elf import ELF, differences  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / 'target/evidence/memory'
 CLEF = ROOT / 'target/clef'
+MEASURE = OUT / 'peak-rss'
 MIB = 1 << 20
 # The cap every row runs under: the 2 GiB every linked program's tools get in fenrir's gates.
 CAP = 2048 * MIB
 CPU_SECONDS = 120
 GROWTH = 8
+REGISTER_BYTES_PER_INSTRUCTION = 18 * 1024
 
 
 def interleaved(n):
@@ -92,24 +95,21 @@ ROWS = [
 ]
 
 
-def capped():
-    resource.setrlimit(resource.RLIMIT_AS, (CAP, CAP))
-    resource.setrlimit(resource.RLIMIT_CPU, (CPU_SECONDS, CPU_SECONDS))
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-
-
 def measure(argv, stem):
-    floor = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
-    with stem.with_suffix('.stderr').open('wb') as err:
-        child = subprocess.Popen([str(a) for a in argv], stdout=subprocess.DEVNULL, stderr=err, preexec_fn=capped)
-        _, status, usage = os.wait4(child.pid, 0)
-    return {'status': os.waitstatus_to_exitcode(status), 'peak_rss': usage.ru_maxrss * 1024,
-            'cpu_seconds': round(usage.ru_utime + usage.ru_stime, 3), 'parent_floor': floor,
-            'stderr': stem.with_suffix('.stderr').read_text(errors='replace')[:300]}
+    errpath = stem.with_suffix('.stderr')
+    with errpath.open('wb') as err:
+        child = subprocess.run([str(MEASURE), str(CAP), str(CPU_SECONDS), *map(str, argv)],
+                               stdout=subprocess.PIPE, stderr=err, text=True,
+                               timeout=CPU_SECONDS + 15, check=True)
+    status, peak, elapsed, floor = child.stdout.split()
+    return {'status': int(status), 'peak_rss': int(peak), 'cpu_seconds': float(elapsed),
+            'parent_floor': int(floor), 'stderr': errpath.read_text(errors='replace')[:300]}
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
+                    str(ROOT / 'tools/peak-rss.c'), '-o', str(MEASURE)], check=True)
     results, failed = {}, []
     for name, family, size, source, bound in ROWS:
         stem = OUT / name
@@ -117,13 +117,14 @@ def main():
         src.write_text(source, encoding='ascii')
         for path in (gas_o, clef_o):
             path.unlink(missing_ok=True)
-        gas = subprocess.run(['as', '--64', str(src), '-o', str(gas_o)], capture_output=True, text=True, timeout=120)
+        gas = measure(['as', '--64', src, '-o', gas_o], OUT / f'{name}-gas')
         row = measure([CLEF, '--64', '-o', clef_o, src], stem)
-        row.update(name=name, family=family, size=size, bound=bound, cap=CAP, gas_status=gas.returncode,
-                   source_bytes=len(source), source_sha256=hashlib.sha256(src.read_bytes()).hexdigest())
+        row.update(name=name, family=family, size=size, bound=bound, cap=CAP, gas_status=gas['status'],
+                   gas_peak_rss=gas['peak_rss'], source_bytes=len(source),
+                   source_sha256=hashlib.sha256(src.read_bytes()).hexdigest())
         reason = None
-        if gas.returncode != 0:
-            reason = 'oracle refused: ' + gas.stderr.strip()[:200]
+        if gas['status'] != 0:
+            reason = 'oracle refused: ' + gas['stderr'].strip()[:200]
         elif row['status'] != 0:
             reason = f"clef status {row['status']} under a {CAP // MIB} MiB address-space cap: {row['stderr'].strip()[:200]}"
         else:
@@ -140,6 +141,24 @@ def main():
         if reason:
             failed.append(name)
     base = results['empty']['peak_rss'] if results['empty']['pass'] else None
+    for row in [results['registers-2000'], results['registers-8000']]:
+        name = f'held-{row["name"]}'
+        count = row['size']
+        if base is None or not row['pass']:
+            print(f'FAIL {name} not measured: the baseline or size row failed', flush=True)
+            failed.append(name)
+            continue
+        held = max(0, row['peak_rss'] - base)
+        per_instruction = (held + count - 1) // count
+        ok = per_instruction <= REGISTER_BYTES_PER_INSTRUCTION
+        results[name] = {'name': name, 'instructions': count, 'bytes_per_instruction': per_instruction,
+                         'bound': REGISTER_BYTES_PER_INSTRUCTION, 'clef_peak': row['peak_rss'],
+                         'gas_peak': row['gas_peak_rss'], 'pass': ok}
+        print(f'{"PASS" if ok else "FAIL"} {name} bytes_per_instruction={per_instruction}'
+              f' bound={REGISTER_BYTES_PER_INSTRUCTION} clef_peak={row["peak_rss"]}'
+              f' gas_peak={row["gas_peak_rss"]}', flush=True)
+        if not ok:
+            failed.append(name)
     for family in ('registers', 'operands'):
         small, large = [results[row[0]] for row in ROWS if row[1] == family]
         name = f'growth-{family}'
@@ -158,7 +177,7 @@ def main():
         if reason:
             failed.append(name)
     (OUT / 'memory.json').write_text(json.dumps(results, indent=2, sort_keys=True) + '\n')
-    print(f'memory: {len(ROWS) + 2} rows, {len(failed)} failed', flush=True)
+    print(f'memory: {len(ROWS) + 4} rows, {len(failed)} failed', flush=True)
     return 1 if failed else 0
 
 
