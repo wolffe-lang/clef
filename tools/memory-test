@@ -27,9 +27,9 @@ four times the pairs, a residual this change does not explain; its two size
 rows bound it instead.
 
 The two register sizes each hold a bytes-per-instruction bound above the
-empty-source peak. The unfixed parser predicts about 22,700 bytes at each
-size in a Linux release build, above the 18 KiB test budget. A growth ratio
-alone lets that linear but large per-instruction cost pass.
+empty-source peak. A layout that keeps every pass's working memory takes about
+15,900 bytes at each size in a Linux release build, above the 11 KiB budget. A
+growth ratio alone lets that linear but large per-instruction cost pass.
 """
 import hashlib
 import json
@@ -49,7 +49,7 @@ MIB = 1 << 20
 CAP = 2048 * MIB
 CPU_SECONDS = 120
 GROWTH = 8
-REGISTER_BYTES_PER_INSTRUCTION = 18 * 1024
+REGISTER_BYTES_PER_INSTRUCTION = 11 * 1024
 
 
 def interleaved(n):
@@ -79,10 +79,9 @@ def mov_heavy(n):
 
 
 # (row, family, size, source, bound on the child's peak RSS). Interleaved and
-# operands retain the clef#25 ceilings. The tightened register bounds sit below
-# the clef#26 baseline peaks (110 and 425 MiB) but above the memory outside
-# prepare (roughly 32 and 110 MiB). The mov-heavy row must finish under the same
-# address-space cap as the other rows, with headroom below that cap.
+# operands retain the clef#25 ceilings. The register bounds sit below the
+# clef#26 baseline peaks (110 and 425 MiB). The mov-heavy bound holds layout to
+# one pass of working memory: with all four passes kept it peaks near 790 MiB.
 ROWS = [
     ('empty', 'empty', 0, '.text\nret\n', 32 * MIB),
     ('interleaved-750', 'interleaved', 750, interleaved(750), 64 * MIB),
@@ -91,7 +90,7 @@ ROWS = [
     ('registers-8000', 'registers', 8000, registers(8000), 224 * MIB),
     ('operands-500', 'operands', 500, operands(500), 320 * MIB),
     ('operands-2000', 'operands', 2000, operands(2000), 1024 * MIB),
-    ('mov-heavy-43106', 'mov-heavy', 43106, mov_heavy(43106), 1536 * MIB),
+    ('mov-heavy-43106', 'mov-heavy', 43106, mov_heavy(43106), 640 * MIB),
 ]
 
 
