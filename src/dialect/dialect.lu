@@ -134,118 +134,128 @@ fn absent() -> Register {
     Register { name: "", family: "none", bits: 0, code: 0, high8: false, rex8: false }
 }
 
+// Width group times eight plus the SDM code. Match the literal spellings
+// rather than splitting lists and formatting each candidate for every operand.
+fn legacy_gpr(name: str) -> int {
+    match name {
+        "%al" => 0,
+        "%cl" => 1,
+        "%dl" => 2,
+        "%bl" => 3,
+        "%spl" => 4,
+        "%bpl" => 5,
+        "%sil" => 6,
+        "%dil" => 7,
+        "%ax" => 8,
+        "%cx" => 9,
+        "%dx" => 10,
+        "%bx" => 11,
+        "%sp" => 12,
+        "%bp" => 13,
+        "%si" => 14,
+        "%di" => 15,
+        "%eax" => 16,
+        "%ecx" => 17,
+        "%edx" => 18,
+        "%ebx" => 19,
+        "%esp" => 20,
+        "%ebp" => 21,
+        "%esi" => 22,
+        "%edi" => 23,
+        "%rax" => 24,
+        "%rcx" => 25,
+        "%rdx" => 26,
+        "%rbx" => 27,
+        "%rsp" => 28,
+        "%rbp" => 29,
+        "%rsi" => 30,
+        "%rdi" => 31,
+        _ => -1,
+    }
+}
+
+// A canonical decimal register number: no sign, leading zero, or extra byte.
+fn register_number(name: str, start: int, end: int) -> int {
+    let count = end - start
+    if count != 1 && count != 2 { return -1 }
+    let first = name.bytes()[start] as int - 48
+    if first < 0 || first > 9 { return -1 }
+    if count == 1 { return first }
+    let second = name.bytes()[start + 1] as int - 48
+    if first == 0 || second < 0 || second > 9 { return -1 }
+    first * 10 + second
+}
+
+fn field(name: str, family: str, bits: int, code: int) -> Register {
+    Register { name: name, family: family, bits: bits, code: code, high8: false, rex8: false }
+}
+
 /// Register fields from Intel SDM vol.2A §2.1.5, Tables 2-2/2-4; not an opcode map.
 pub fn register(name: str) -> Register ! {bad_register} {
-    let groups = [
-        "al cl dl bl spl bpl sil dil",
-        "ax cx dx bx sp bp si di",
-        "eax ecx edx ebx esp ebp esi edi",
-        "rax rcx rdx rbx rsp rbp rsi rdi",
-    ]
-    let widths = [8, 16, 32, 64]
-    for g in 0..groups.len {
-        let names = groups[g].words()
-        for n in 0..names.len {
-            if name == "%{names[n]}" {
-                return Register {
-                    name: name,
-                    family: "gpr",
-                    bits: widths[g],
-                    code: n,
-                    high8: false,
-                    rex8: g == 0 && n >= 4,
-                }
-            }
+    let legacy = legacy_gpr(name)
+    if legacy >= 0 {
+        var out = field(name, "gpr", 8 << legacy / 8, legacy % 8)
+        out.rex8 = legacy >= 4 && legacy < 8
+        return out
+    }
+    let high = match name {
+        "%ah" => 4,
+        "%ch" => 5,
+        "%dh" => 6,
+        "%bh" => 7,
+        _ => -1,
+    }
+    if high >= 0 {
+        var out = field(name, "gpr", 8, high)
+        out.high8 = true
+        return out
+    }
+    if name.starts_with("%r") && name.len > 2 {
+        let last = name.bytes()[name.len - 1] as int
+        let bits = match last {
+            98 => 8,
+            119 => 16,
+            100 => 32,
+            _ => 64,
+        }
+        let end = if bits == 64 then name.len else name.len - 1
+        let code = register_number(name, 2, end)
+        if code >= 8 && code <= 15 {
+            var out = field(name, "gpr", bits, code)
+            out.rex8 = bits == 8
+            return out
         }
     }
-    let high = ["%ah", "%ch", "%dh", "%bh"]
-    for n in 0..high.len {
-        if name == high[n] {
-            return Register {
-                name: name,
-                family: "gpr",
-                bits: 8,
-                code: n + 4,
-                high8: true,
-                rex8: false,
-            }
-        }
-    }
-    for n in 8..16 {
-        let suffixes = ["b", "w", "d", ""]
-        for g in 0..suffixes.len {
-            if name == "%r{n}{suffixes[g]}" {
-                return Register {
-                    name: name,
-                    family: "gpr",
-                    bits: widths[g],
-                    code: n,
-                    high8: false,
-                    rex8: g == 0,
-                }
-            }
-        }
-    }
-    for n in 0..16 {
-        if name == "%xmm{n}" {
-            return Register {
-                name: name,
-                family: "xmm",
-                bits: 128,
-                code: n,
-                high8: false,
-                rex8: false,
-            }
-        }
+    if name.starts_with("%xmm") {
+        let code = register_number(name, 4, name.len)
+        if code >= 0 && code <= 15 { return field(name, "xmm", 128, code) }
     }
     // CR0-CR7 and CR8 (SDM vol.2B 4.3 MOV control registers); DR0-DR7 (MOV debug registers).
-    for n in 0..9 {
-        if name == "%cr{n}" {
-            return Register {
-                name: name,
-                family: "control",
-                bits: 64,
-                code: n,
-                high8: false,
-                rex8: false,
-            }
-        }
+    if name.starts_with("%cr") {
+        let code = register_number(name, 3, name.len)
+        if code >= 0 && code <= 8 { return field(name, "control", 64, code) }
     }
-    for n in 0..8 {
-        if name == "%dr{n}" || name == "%db{n}" {
-            return Register {
-                name: "%db{n}",
-                family: "debug",
-                bits: 64,
-                code: n,
-                high8: false,
-                rex8: false,
-            }
+    if name.starts_with("%dr") || name.starts_with("%db") {
+        let code = register_number(name, 3, name.len)
+        if code >= 0 && code <= 7 {
+            let canonical = if name.starts_with("%db") then name else "%db{code}"
+            return field(canonical, "debug", 64, code)
         }
     }
     // GNU as's `%riz`/`%eiz`: an index of none that forces a SIB byte (9.16.7 Memory References).
-    if name == "%riz" {
-        return Register { name: name, family: "zero", bits: 64, code: 4, high8: false, rex8: false }
+    if name == "%riz" { return field(name, "zero", 64, 4) }
+    if name == "%eiz" { return field(name, "zero", 32, 4) }
+    if name == "%rip" { return field(name, "ip", 64, 5) }
+    let segment = match name {
+        "%es" => 0,
+        "%cs" => 1,
+        "%ss" => 2,
+        "%ds" => 3,
+        "%fs" => 4,
+        "%gs" => 5,
+        _ => -1,
     }
-    if name == "%eiz" {
-        return Register { name: name, family: "zero", bits: 32, code: 4, high8: false, rex8: false }
-    }
-    let segments = ["%es", "%cs", "%ss", "%ds", "%fs", "%gs"]
-    for n in 0..segments.len {
-        if name == segments[n] {
-            return Register {
-                name: name,
-                family: "segment",
-                bits: 16,
-                code: n,
-                high8: false,
-                rex8: false,
-            }
-        }
-    }
-    if name == "%rip" {
-        return Register { name: name, family: "ip", bits: 64, code: 5, high8: false, rex8: false }
-    }
+    if segment >= 0 { return field(name, "segment", 16, segment) }
     bad_register
 }
 
@@ -368,34 +378,29 @@ fn fail(origin: lex.Origin, reason: str) -> lex.Failure {
 /// IN/OUT spellings; their port is DX or imm8 and their other operand the accumulator
 /// (Intel SDM vol.2A 3.3 IN p.3-515, vol.2B 4.3 OUT p.4-178).
 fn port_mnemonic(name: str) -> bool {
-    named(
-        [
-            "in",
-            "inb",
-            "inw",
-            "inl",
-            "out",
-            "outb",
-            "outw",
-            "outl",
-            "ins",
-            "insb",
-            "insw",
-            "insl",
-            "outs",
-            "outsb",
-            "outsw",
-            "outsl",
-        ],
-        name,
-    )
+    name == "in" ||
+        name == "inb" ||
+        name == "inw" ||
+        name == "inl" ||
+        name == "out" ||
+        name == "outb" ||
+        name == "outw" ||
+        name == "outl" ||
+        name == "ins" ||
+        name == "insb" ||
+        name == "insw" ||
+        name == "insl" ||
+        name == "outs" ||
+        name == "outsb" ||
+        name == "outsw" ||
+        name == "outsl"
 }
 
 /// GNU as also spells the DX port `(%dx)`, spaces allowed inside (measured by as02c on the
 /// pinned GNU as 2.42); it names the register, never a memory reference.
-fn port_text(name: str, arg: str) -> str {
+fn port_text(arg: str) -> str {
     let s = arg.trim()
-    if port_mnemonic(name) && s.starts_with("(") && s.ends_with(")") && s.len > 2 {
+    if s.starts_with("(") && s.ends_with(")") && s.len > 2 {
         if s[1..s.len - 1].trim() == "%dx" { return "%dx" }
     }
     arg
@@ -406,7 +411,7 @@ fn port_text(name: str, arg: str) -> str {
 /// R-as02c-1: a 32/64-bit register as the port, and a bare form with nothing to size it.
 fn port_operands(node: Node) -> List[Operand] ! {Syntax(lex.Failure)} {
     var ops = copy node.operands
-    if !port_mnemonic(node.name) || ops.len == 0 { return ops }
+    if ops.len == 0 { return ops }
     let at = if node.name.starts_with("in") then 0 else ops.len - 1
     let port = copy ops[at]
     if port.kind == "register" &&
@@ -573,8 +578,10 @@ fn parse_statement(row: lex.Statement, index: Map[str, bool], indexed: bool) -> 
     if !known {
         return Syntax(fail(row.origin, "unknown_mnemonic {node.name}: SDM vol.2 instruction set"))
     }
+    let port = port_mnemonic(node.name)
     for arg in node.arguments {
-        let value = operand(port_text(node.name, arg)) else {
+        let text = if port then port_text(arg) else arg
+        let value = operand(text) else {
             return Syntax(
                 fail(
                     row.origin,
@@ -584,6 +591,6 @@ fn parse_statement(row: lex.Statement, index: Map[str, bool], indexed: bool) -> 
         }
         (mut node.operands).push(value)
     }
-    node.operands = port_operands(node)?
+    if port { node.operands = port_operands(node)? }
     node
 }
