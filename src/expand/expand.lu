@@ -142,6 +142,15 @@ fn labels(mut out: List[lex.Statement], node: dialect.Node) {
     }
 }
 
+/// Whether a row defines, repeats or calls something, or has a head that will be refused.
+fn expands(row: lex.Statement, macros: Map[str, Macro]) -> bool {
+    let node = dialect.head(row) else |_| { return true }
+    if node.name == ".macro" || node.name == ".irp" { return true }
+    if node.name == ".endm" || node.name == ".endr" { return true }
+    let definition = lookup(macros, node.name) else { return false }
+    definition.name.len > 0
+}
+
 fn walk(
     rows: List[lex.Statement],
     mut macros: Map[str, Macro],
@@ -160,6 +169,14 @@ fn walk(
     var i = 0
     while i < rows.len {
         let row = copy rows[i]
+        // Most rows are copied through. Their parsed head is scratch.
+        var needed = false
+        region head_scratch { needed = expands(row, macros) }
+        if !needed {
+            append(mut out, row)
+            i += 1
+            continue
+        }
         let node = dialect.head(row)?
         if node.name == ".macro" {
             if node.labels.len > 0 || node.prefixes.len > 0 {
