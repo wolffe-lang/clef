@@ -390,6 +390,146 @@ fn short_fits(
     delta >= -128 && delta <= 127
 }
 
+/// One instruction's bytes and unresolved fields: all that leaves its scratch region.
+struct Coded {
+    data: List[byte],
+    fixups: List[machine.Fixup],
+    selected: List[bool],
+    wide: bool,
+    call: bool,
+    form: str,
+    refused: bool,
+    origin: lex.Origin,
+    reason: str,
+}
+
+fn code_instruction(
+    node: dialect.Node,
+    prepared: Prepared,
+    i: int,
+    forms: List[x86table.Form],
+    aliases: Map[str, x86table.Alias],
+    pass: Pass,
+    old_selected: List[List[bool]],
+    old_dots: List[eval.Value],
+    old_wide: List[bool],
+    old_aligns: List[int],
+    stage: int,
+    final: bool,
+) -> Coded ! Errors {
+    let section = pass.sections[pass.current].name
+    let start = pass.sections[pass.current].size
+    var selected = List[bool]()
+    var values = List[eval.Value]()
+    for op in node.operands {
+        let v = if op.kind == "register" {
+            eval.absolute(0)
+        } else {
+            at_value(pass, prepared, i, op.displacement, old_dots, final)?
+        }
+        (mut selected).push(v.known)
+        (mut values).push(v)
+    }
+    if stage != DISCOVER { selected = copy old_selected[i] }
+    var short = false
+    let branch = relaxable(node)
+    if branch && values[0].section == section {
+        let target = eval.signed(values[0].number) else {
+            return Assembly(failure(node.origin, "relative_overflow: SDM branch displacement"))
+        }
+        if stage == START_SHORT {
+            short = true
+        } else if stage == GROW {
+            // A branch that has grown keeps its rel32 form: growth alone ends the layout.
+            let grown = i < old_wide.len && old_wide[i]
+            short = !grown &&
+                short_fits(prepared, i, target, start, values[0].name, old_dots, old_aligns)
+        } else {
+            // Discovery: forward labels are still unknown, so only backward ones are short.
+            let delta = target - start - 2
+            short = delta >= -128 && delta <= 127
+        }
+    }
+    if branch && forced_width(node) == 4 { short = false }
+    if branch && forced_width(node) == 1 { short = true }
+    let named = machine.refusal(node, pass.mode)
+    if named.len > 0 { return Assembly(failure(node.origin, named)) }
+    let form = machine.choose_in(
+        forms,
+        aliases,
+        node,
+        pass.mode,
+        values,
+        selected,
+        short,
+    ) else |e| {
+        return Assembly(
+            failure(node.origin, "{e}: {node.name}; SDM vol.2 instruction encoding table"),
+        )
+    }
+    let encoded = machine.emit(form, node, pass.mode, values, selected) else |e| {
+        return Assembly(
+            failure(node.origin, "{e}: SDM vol.{form.volume} {form.section} p.{form.page}"),
+        )
+    }
+    var spelled = ""
+    if final { spelled = "{node.name}|{form.family}|{form.role}|{form.bits}|{pass.mode}" }
+    Coded {
+        data: encoded.data,
+        fixups: encoded.fixups,
+        selected: selected,
+        wide: branch && !short,
+        call: form.family == "call",
+        form: spelled,
+        refused: false,
+        origin: lex.Origin { file: "", line: 0, chain: "" },
+        reason: "",
+    }
+}
+
+fn try_instruction(
+    prepared: Prepared,
+    i: int,
+    forms: List[x86table.Form],
+    aliases: Map[str, x86table.Alias],
+    pass: Pass,
+    old_selected: List[List[bool]],
+    old_dots: List[eval.Value],
+    old_wide: List[bool],
+    old_aligns: List[int],
+    stage: int,
+    final: bool,
+) -> Coded {
+    code_instruction(
+        prepared.nodes[i],
+        prepared,
+        i,
+        forms,
+        aliases,
+        pass,
+        old_selected,
+        old_dots,
+        old_wide,
+        old_aligns,
+        stage,
+        final,
+    ) else |e| match e {
+        Assembly(f) => {
+            Coded {
+                data: [],
+                fixups: [],
+                selected: [],
+                wide: false,
+                call: false,
+                form: "",
+                refused: true,
+                origin: copy f.origin,
+                reason: f.reason,
+            }
+        },
+    }
+}
+
 fn run_pass(
     prepared: Prepared,
     forms: List[x86table.Form],
@@ -431,7 +571,6 @@ fn run_pass(
         pass.symbols[name] = eval.section_value(name, name, 0)
     }
     for i in 0..prepared.nodes.len {
-        let node = copy prepared.nodes[i]
         let section = pass.sections[pass.current].name
         let start = pass.sections[pass.current].size
         let current = pass.current
@@ -441,81 +580,44 @@ fn run_pass(
         var wide = false
         var set_value = eval.absolute(0)
         var selected = List[bool]()
-        for label in node.labels { pass.symbols[label] = eval.section_value(section, label, start) }
-        if node.kind == "instruction" {
-            var values = List[eval.Value]()
-            for op in node.operands {
-                let v = if op.kind == "register" {
-                    eval.absolute(0)
-                } else {
-                    at_value(pass, prepared, i, op.displacement, old_dots, final)?
-                }
-                (mut selected).push(v.known)
-                (mut values).push(v)
-            }
-            if !first { selected = copy old_selected[i] }
-            var short = false
-            let branch = relaxable(node)
-            if branch && values[0].section == section {
-                let target = eval.signed(values[0].number) else {
-                    return Assembly(
-                        failure(node.origin, "relative_overflow: SDM branch displacement"),
-                    )
-                }
-                if stage == START_SHORT {
-                    short = true
-                } else if stage == GROW {
-                    // A branch that has grown keeps its rel32 form: growth alone ends the layout.
-                    let grown = i < old_wide.len && old_wide[i]
-                    short = !grown &&
-                        short_fits(prepared, i, target, start, values[0].name, old_dots, old_aligns)
-                } else {
-                    // Discovery: forward labels are still unknown, so only backward ones are short.
-                    let delta = target - start - 2
-                    short = delta >= -128 && delta <= 127
-                }
-            }
-            if branch && forced_width(node) == 4 { short = false }
-            if branch && forced_width(node) == 1 { short = true }
-            wide = branch && !short
-            let named = machine.refusal(node, pass.mode)
-            if named.len > 0 { return Assembly(failure(node.origin, named)) }
-            let form = machine.choose_in(
-                forms,
-                aliases,
-                node,
-                pass.mode,
-                values,
-                selected,
-                short,
-            ) else |e| {
-                return Assembly(
-                    failure(node.origin, "{e}: {node.name}; SDM vol.2 instruction encoding table"),
+        for label in prepared.nodes[i].labels {
+            pass.symbols[label] = eval.section_value(section, label, start)
+        }
+        if prepared.nodes[i].kind == "instruction" {
+            var coded = copy region instruction_scratch {
+                try_instruction(
+                    prepared,
+                    i,
+                    forms,
+                    aliases,
+                    pass,
+                    old_selected,
+                    old_dots,
+                    old_wide,
+                    old_aligns,
+                    stage,
+                    final,
                 )
             }
-            var encoded = machine.emit(form, node, pass.mode, values, selected) else |e| {
-                return Assembly(
-                    failure(node.origin, "{e}: SDM vol.{form.volume} {form.section} p.{form.page}"),
-                )
-            }
-            for fix in encoded.fixups {
+            if coded.refused { return Assembly(failure(coded.origin, coded.reason)) }
+            for fix in coded.fixups {
                 fixup(
                     mut pass,
-                    mut encoded.data,
+                    mut coded.data,
                     fix,
                     prepared.globals,
-                    form.family == "call",
-                    node.origin,
+                    coded.call,
+                    prepared.nodes[i].origin,
                     final,
                 )?
             }
-            add_bytes(mut pass, encoded.data, node.origin)?
+            selected = coded.selected
+            wide = coded.wide
+            add_bytes(mut pass, coded.data, prepared.nodes[i].origin)?
             pass.raw_tail[pass.current] = false
-            if final {
-                (mut pass.
-                    forms).push("{node.name}|{form.family}|{form.role}|{form.bits}|{pass.mode}")
-            }
-        } else if node.kind == "directive" {
+            if final { (mut pass.forms).push(coded.form) }
+        } else if prepared.nodes[i].kind == "directive" {
+            let node = copy prepared.nodes[i]
             let args = copy node.arguments
             if node.name == ".section" ||
                 node.name == ".text" ||
@@ -658,7 +760,7 @@ fn run_pass(
                 section: section,
                 offset: start,
                 size: length,
-                origin: copy node.origin,
+                origin: copy prepared.nodes[i].origin,
             })
         }
     }
