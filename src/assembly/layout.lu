@@ -761,21 +761,19 @@ fn scoped_pass(
     stage: int,
     final: bool,
 ) -> Pass ! Errors {
-    let turn = copy region pass_scratch {
-        try_pass(
-            prepared,
-            forms,
-            aliases,
-            old,
-            old_lengths,
-            old_selected,
-            old_dots,
-            old_wide,
-            old_aligns,
-            stage,
-            final,
-        )
-    }
+    let turn = try_pass(
+        prepared,
+        forms,
+        aliases,
+        old,
+        old_lengths,
+        old_selected,
+        old_dots,
+        old_wide,
+        old_aligns,
+        stage,
+        final,
+    )
     if turn.refused { return Assembly(failure(turn.origin, turn.reason)) }
     turn.pass
 }
