@@ -205,8 +205,7 @@ fn choose_from(
     var family = alias.family
     var bits = alias.bits
     var role = alias.role
-    let ops = copy node.operands
-    if values.len != ops.len || known.len != ops.len { return bad_operands }
+    if values.len != node.operands.len || known.len != node.operands.len { return bad_operands }
     var load_form = false
     var store_form = false
     var no_imm8 = false
@@ -219,9 +218,9 @@ fn choose_from(
     // 66 REX.W 0F 6E and 7E): the `movq` spelling names MOV until one operand is an XMM register.
     // GNU as ignores {load} and {store} here; its MOVQ forms with memory or two XMM registers use
     // other opcode rows, which this table does not carry.
-    if node.name == "movq" && ops.len == 2 {
-        let to_xmm = reg(ops[1], "xmm", 128) && reg(ops[0], "gpr", 64)
-        let from_xmm = reg(ops[0], "xmm", 128) && reg(ops[1], "gpr", 64)
+    if node.name == "movq" && node.operands.len == 2 {
+        let to_xmm = reg(node.operands[1], "xmm", 128) && reg(node.operands[0], "gpr", 64)
+        let from_xmm = reg(node.operands[0], "xmm", 128) && reg(node.operands[1], "gpr", 64)
         if to_xmm || from_xmm {
             let form = x86table.lookup_in(
                 forms,
@@ -236,7 +235,7 @@ fn choose_from(
     }
     // A suffixed string spelling with explicit operands names the family's string row:
     // `movsl %ds:(%rsi),%es:(%rdi)` is MOVS at 32 bits (GNU as 9.16.4.1; objdump's spelling).
-    if role == "fixed" && ops.len > 0 {
+    if role == "fixed" && node.operands.len > 0 {
         let stem = string_stem(family)
         if stem.len > 0 {
             family = stem
@@ -247,20 +246,20 @@ fn choose_from(
     // objdump spells the implicit operands of MONITOR, MWAIT and XLAT (`monitor %rax,%ecx,%edx`,
     // `xlat %ds:(%rbx)`): with operands written, the family's `operands` row is the one.
     if role == "fixed" &&
-        ops.len > 0 &&
+        node.operands.len > 0 &&
         (family == "monitor" || family == "mwait" || family == "xlat") {
         role = "operands"
     }
     // A register-only spelling without a width of its own (`rdsspq`, `incsspd`) takes its register's
     // (SDM vol.2B 4.3 RDSSPD/RDSSPQ: the operand size is the register's).
     if bits == 0 && (role == "rm" || role == "reg_rm" || role == "rm_reg") {
-        for op in ops {
+        for op in node.operands {
             if op.kind == "register" && op.reg.family == "gpr" { bits = op.reg.bits }
         }
     }
     if role == "fixed" &&
-        ops.len == 1 &&
-        ops[0].kind == "immediate" &&
+        node.operands.len == 1 &&
+        node.operands[0].kind == "immediate" &&
         (
             family == "ret" ||
                 family == "lret" ||
@@ -270,47 +269,49 @@ fn choose_from(
         ) {
         role = "imm"
     }
-    if role == "imm_reg" && family == "movabs" && ops.len == 2 {
+    if role == "imm_reg" && family == "movabs" && node.operands.len == 2 {
         // MOV with a 64-bit absolute offset (SDM vol.2B 4.3 MOV A0-A3): the other operand sizes it.
-        if ops[0].kind == "expression" && ops[1].kind == "register" {
+        if node.operands[0].kind == "expression" && node.operands[1].kind == "register" {
             role = "moffs_acc"
-            bits = ops[1].reg.bits
-        } else if ops[1].kind == "expression" && ops[0].kind == "register" {
+            bits = node.operands[1].reg.bits
+        } else if node.operands[1].kind == "expression" && node.operands[0].kind == "register" {
             role = "acc_moffs"
-            bits = ops[0].reg.bits
+            bits = node.operands[0].reg.bits
         }
     }
     // Far transfers by any spelling: `ljmp *mem` is the indirect row, `lcall $sel,$off` the pointer row.
     if family == "ljmp" || family == "lcall" {
-        if ops.len == 1 && ops[0].indirect {
+        if node.operands.len == 1 && node.operands[0].indirect {
             role = "indirect"
             bits = 0
-        } else if ops.len == 2 && ops[0].kind == "immediate" && ops[1].kind == "immediate" {
+        } else if node.operands.len == 2 &&
+            node.operands[0].kind == "immediate" &&
+            node.operands[1].kind == "immediate" {
             role = "far"
             bits = 32
         }
     }
     // In 32-bit code GNU as moves the accumulator to or from a known absolute address with the
     // one-byte A0-A3 forms (SDM vol.2B 4.3 MOV), shorter than ModRM with a disp32.
-    if family == "mov" && mode == 32 && ops.len == 2 {
-        if ops[0].kind == "expression" &&
-            ops[0].segment == "" &&
+    if family == "mov" && mode == 32 && node.operands.len == 2 {
+        if node.operands[0].kind == "expression" &&
+            node.operands[0].segment == "" &&
             known[0] &&
-            accumulator_reg(ops[1]) {
+            accumulator_reg(node.operands[1]) {
             role = "moffs_acc"
-            bits = ops[1].reg.bits
-        } else if ops[1].kind == "expression" &&
-            ops[1].segment == "" &&
+            bits = node.operands[1].reg.bits
+        } else if node.operands[1].kind == "expression" &&
+            node.operands[1].segment == "" &&
             known[1] &&
-            accumulator_reg(ops[0]) {
+            accumulator_reg(node.operands[0]) {
             role = "acc_moffs"
-            bits = ops[0].reg.bits
+            bits = node.operands[0].reg.bits
         }
     }
     // GNU as encodes `int $3` as INT3 (CC), the one-byte form; the CD ib row keeps every other vector.
     if family == "int" &&
-        ops.len == 1 &&
-        ops[0].kind == "immediate" &&
+        node.operands.len == 1 &&
+        node.operands[0].kind == "immediate" &&
         known[0] &&
         values[0].section == "ABS" {
         if !values[0].number.negative && values[0].number.magnitude == 3 {
@@ -319,13 +320,13 @@ fn choose_from(
         }
     }
     if family == "lret" && role == "select" {
-        role = if ops.len == 0 then "fixed" else "imm"
+        role = if node.operands.len == 0 then "fixed" else "imm"
         bits = 0
     }
     if role == "select" {
         if family == "call" || family == "jmp" || family.starts_with("j") && family != "ljmp" {
-            if ops.len != 1 { return bad_operands }
-            if ops[0].indirect {
+            if node.operands.len != 1 { return bad_operands }
+            if node.operands[0].indirect {
                 if family != "call" && family != "jmp" { return bad_operands }
                 role = "indirect"
                 bits = mode
@@ -335,7 +336,7 @@ fn choose_from(
             }
         } else {
             if bits == 0 {
-                for op in ops {
+                for op in node.operands {
                     if op.kind == "register" && op.reg.family == "gpr" { bits = op.reg.bits }
                 }
                 if bits == 0 && (family == "push" || family == "pop") { bits = mode }
@@ -343,14 +344,16 @@ fn choose_from(
             if string_stem(family + "b") == family {
                 role = "string"
                 if bits == 0 {
-                    for op in ops {
+                    for op in node.operands {
                         if op.kind == "register" && op.reg.family == "gpr" { bits = op.reg.bits }
                     }
                 }
                 if bits == 0 { return bad_operands }
             } else if family == "crc32" {
-                if ops.len != 2 || ops[1].kind != "register" { return bad_operands }
-                bits = ops[1].reg.bits
+                if node.operands.len != 2 || node.operands[1].kind != "register" {
+                    return bad_operands
+                }
+                bits = node.operands[1].reg.bits
                 role = if alias.source_bits == 8 {
                     "rm8_reg"
                 } else if alias.source_bits == 16 {
@@ -359,27 +362,29 @@ fn choose_from(
                     "rm_reg"
                 }
             } else if family == "bswap" {
-                if ops.len != 1 { return bad_operands }
+                if node.operands.len != 1 { return bad_operands }
                 role = "reg"
-            } else if family == "nop" && ops.len == 1 {
+            } else if family == "nop" && node.operands.len == 1 {
                 role = "rm"
             } else if family == "shld" || family == "shrd" {
-                if ops.len != 3 { return bad_operands }
-                role = if ops[0].kind == "register" then "cl_reg_rm" else "imm_reg_rm"
+                if node.operands.len != 3 { return bad_operands }
+                role = if node.operands[0].kind == "register" then "cl_reg_rm" else "imm_reg_rm"
             } else if (family == "push" || family == "pop") &&
-                ops.len == 1 &&
-                ops[0].kind == "register" &&
-                ops[0].reg.family == "segment" {
-                role = "seg_{ops[0].reg.name[1..]}"
+                node.operands.len == 1 &&
+                node.operands[0].kind == "register" &&
+                node.operands[0].reg.family == "segment" {
+                role = "seg_{node.operands[0].reg.name[1..]}"
                 bits = 0
-            } else if (family == "ljmp" || family == "lcall") && ops.len == 1 && ops[0].indirect {
+            } else if (family == "ljmp" || family == "lcall") &&
+                node.operands.len == 1 &&
+                node.operands[0].indirect {
                 role = "indirect"
                 bits = 0
             } else if family == "push" || family == "pop" {
-                if ops.len != 1 { return bad_operands }
-                if ops[0].kind == "register" {
+                if node.operands.len != 1 { return bad_operands }
+                if node.operands[0].kind == "register" {
                     role = "reg"
-                } else if ops[0].kind == "immediate" && family == "push" {
+                } else if node.operands[0].kind == "immediate" && family == "push" {
                     role = if !no_imm8 && short_imm(values, known, 0, bits) then "imm8" else "imm"
                 } else {
                     role = "rm"
@@ -395,36 +400,43 @@ fn choose_from(
                 family == "rdseed" ||
                 family == "ltr" ||
                 family == "setb" {
-                if ops.len != 1 { return bad_operands }
+                if node.operands.len != 1 { return bad_operands }
                 role = if mode == 32 &&
                     (bits == 32 || bits == 16) &&
-                    ops[0].kind == "register" &&
+                    node.operands[0].kind == "register" &&
                     (family == "inc" || family == "dec") {
                     "reg"
                 } else {
                     "rm"
                 }
             } else if family == "xchg" &&
-                ops.len == 2 &&
+                node.operands.len == 2 &&
                 bits > 8 &&
-                ops[0].kind == "register" &&
-                ops[1].kind == "register" &&
-                (ops[0].reg.code == 0 || ops[1].reg.code == 0) &&
-                !(bits == 32 && mode == 64 && ops[0].reg.code == 0 && ops[1].reg.code == 0) {
+                node.operands[0].kind == "register" &&
+                node.operands[1].kind == "register" &&
+                (node.operands[0].reg.code == 0 || node.operands[1].reg.code == 0) &&
+                !(
+                    bits == 32 &&
+                        mode == 64 &&
+                        node.operands[0].reg.code == 0 &&
+                        node.operands[1].reg.code == 0
+                ) {
                 // GNU as retains 87 C0 for EAX,EAX in long mode: 90 would not clear upper RAX.
-                role = if bits == 64 && ops[0].reg.code == 0 && ops[1].reg.code == 0 {
+                role = if bits == 64 &&
+                    node.operands[0].reg.code == 0 &&
+                    node.operands[1].reg.code == 0 {
                     "self"
-                } else if ops[0].reg.code == 0 {
+                } else if node.operands[0].reg.code == 0 {
                     "acc_reg"
                 } else {
                     "reg_acc"
                 }
             } else if family == "imul" {
-                if ops.len == 1 {
+                if node.operands.len == 1 {
                     role = "rm"
-                } else if ops.len == 2 {
+                } else if node.operands.len == 2 {
                     role = "rm_reg"
-                } else if ops.len == 3 {
+                } else if node.operands.len == 3 {
                     role = if short_imm(values, known, 0, bits) then "imm8_rm_reg" else "imm_rm_reg"
                 } else {
                     return bad_operands
@@ -436,8 +448,8 @@ fn choose_from(
                 family == "ror" ||
                 family == "rcl" ||
                 family == "rcr" {
-                if ops.len != 2 { return bad_operands }
-                if ops[0].kind == "register" {
+                if node.operands.len != 2 { return bad_operands }
+                if node.operands[0].kind == "register" {
                     role = "shift_cl"
                 } else if known[0] &&
                     values[0].section == "ABS" &&
@@ -448,66 +460,69 @@ fn choose_from(
                     role = "shift_imm"
                 }
             } else if family == "in" || family == "out" {
-                if ops.len != 2 { return bad_operands }
+                if node.operands.len != 2 { return bad_operands }
                 // A bare in/out is sized by its accumulator, never by the DX port (GNU as 9.16.4.1).
                 let acc = if family == "in" then 1 else 0
                 if alias.bits == 0 {
-                    bits = if ops[acc].kind == "register" && ops[acc].reg.family == "gpr" {
-                        ops[acc].reg.bits
+                    bits = if node.operands[acc].kind == "register" &&
+                        node.operands[acc].reg.family == "gpr" {
+                        node.operands[acc].reg.bits
                     } else {
                         0
                     }
                 }
                 if family == "in" {
-                    role = if ops[0].kind == "register" then "dx_acc" else "imm_acc"
+                    role = if node.operands[0].kind == "register" then "dx_acc" else "imm_acc"
                 } else {
-                    role = if ops[1].kind == "register" then "acc_dx" else "acc_imm"
+                    role = if node.operands[1].kind == "register" then "acc_dx" else "acc_imm"
                 }
             } else {
-                if ops.len != 2 { return bad_operands }
-                if family == "mov" && ops[0].kind == "register" && ops[0].reg.family == "control" {
+                if node.operands.len != 2 { return bad_operands }
+                if family == "mov" &&
+                    node.operands[0].kind == "register" &&
+                    node.operands[0].reg.family == "control" {
                     role = "control_reg"
                 } else if family == "mov" &&
-                    ops[1].kind == "register" &&
-                    ops[1].reg.family == "control" {
+                    node.operands[1].kind == "register" &&
+                    node.operands[1].reg.family == "control" {
                     role = "reg_control"
                 } else if family == "mov" &&
-                    ops[0].kind == "register" &&
-                    ops[0].reg.family == "debug" {
+                    node.operands[0].kind == "register" &&
+                    node.operands[0].reg.family == "debug" {
                     role = "debug_reg"
                 } else if family == "mov" &&
-                    ops[1].kind == "register" &&
-                    ops[1].reg.family == "debug" {
+                    node.operands[1].kind == "register" &&
+                    node.operands[1].reg.family == "debug" {
                     role = "reg_debug"
                 } else if family == "mov" &&
-                    ops[0].kind == "register" &&
-                    ops[0].reg.family == "segment" {
+                    node.operands[0].kind == "register" &&
+                    node.operands[0].reg.family == "segment" {
                     role = "segment_reg"
                 } else if family == "mov" &&
-                    ops[1].kind == "register" &&
-                    ops[1].reg.family == "segment" {
+                    node.operands[1].kind == "register" &&
+                    node.operands[1].reg.family == "segment" {
                     role = "reg_segment"
                 } else if family == "mov" &&
                     mode == 32 &&
                     bits == 32 &&
-                    ops[0].kind == "expression" &&
-                    reg(ops[1], "gpr", 32) &&
-                    ops[1].reg.code == 0 {
+                    node.operands[0].kind == "expression" &&
+                    reg(node.operands[1], "gpr", 32) &&
+                    node.operands[1].reg.code == 0 {
                     role = "moffs_acc"
                 } else if family == "mov" &&
                     mode == 32 &&
                     bits == 32 &&
-                    ops[1].kind == "expression" &&
-                    reg(ops[0], "gpr", 32) &&
-                    ops[0].reg.code == 0 {
+                    node.operands[1].kind == "expression" &&
+                    reg(node.operands[0], "gpr", 32) &&
+                    node.operands[0].reg.code == 0 {
                     role = "acc_moffs"
                 } else if family == "lea" {
                     role = "rm_reg"
-                } else if ops[0].kind == "immediate" {
+                } else if node.operands[0].kind == "immediate" {
                     if family == "mov" {
-                        if ops[1].kind == "register" && bits != 64 {
+                        if node.operands[1].kind == "register" && bits != 64 {
                             role = "imm_reg"
-                        } else if ops[1].kind == "register" &&
+                        } else if node.operands[1].kind == "register" &&
                             values[0].section == "ABS" &&
                             !sign_extended_fits(values[0].number, 4, 64) {
                             role = "imm_reg"
@@ -527,15 +542,19 @@ fn choose_from(
                         family != "btc" &&
                         family != "btr" &&
                         family != "bts" &&
-                        ops[1].kind == "register" &&
-                        ops[1].reg.code == 0 {
+                        node.operands[1].kind == "register" &&
+                        node.operands[1].reg.code == 0 {
                         role = "imm_acc"
                     } else {
                         role = "imm_rm"
                     }
-                } else if ops[0].kind == "register" {
+                } else if node.operands[0].kind == "register" {
                     // {load} picks the r, r/m direction for a register pair (GNU as 9.16.4.1).
-                    role = if load_form && ops[1].kind == "register" then "rm_reg" else "reg_rm"
+                    role = if load_form && node.operands[1].kind == "register" {
+                        "rm_reg"
+                    } else {
+                        "reg_rm"
+                    }
                 } else {
                     role = "rm_reg"
                 }
@@ -546,21 +565,21 @@ fn choose_from(
     if family == "movsd" &&
         role == "reg_rm" &&
         !store_form &&
-        ops.len == 2 &&
-        ops[0].kind == "register" &&
-        ops[1].kind == "register" {
+        node.operands.len == 2 &&
+        node.operands[0].kind == "register" &&
+        node.operands[1].kind == "register" {
         role = "rm_reg"
     }
     if store_form &&
         role == "rm_reg" &&
-        ops.len == 2 &&
-        ops[0].kind == "register" &&
-        ops[1].kind == "register" {
+        node.operands.len == 2 &&
+        node.operands[0].kind == "register" &&
+        node.operands[1].kind == "register" {
         role = "reg_rm"
     }
     // A family with only the r, r/m direction (CMOVcc, BSF, LAR, …) reads `op %src,%dst` as
     // rm_reg when no reg_rm row exists for it.
-    if role == "reg_rm" && ops.len == 2 && ops[0].kind == "register" {
+    if role == "reg_rm" && node.operands.len == 2 && node.operands[0].kind == "register" {
         let has_reg_rm = x86table.lookup_in(forms, family, "reg_rm", bits, mode) else {
             x86table.lookup_in(forms, family, "rm_reg", bits, mode)?
         }
