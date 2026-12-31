@@ -584,21 +584,19 @@ fn run_pass(
             pass.symbols[label] = eval.section_value(section, label, start)
         }
         if prepared.nodes[i].kind == "instruction" {
-            var coded = copy region instruction_scratch {
-                try_instruction(
-                    prepared,
-                    i,
-                    forms,
-                    aliases,
-                    pass,
-                    old_selected,
-                    old_dots,
-                    old_wide,
-                    old_aligns,
-                    stage,
-                    final,
-                )
-            }
+            var coded = try_instruction(
+                prepared,
+                i,
+                forms,
+                aliases,
+                pass,
+                old_selected,
+                old_dots,
+                old_wide,
+                old_aligns,
+                stage,
+                final,
+            )
             if coded.refused { return Assembly(failure(coded.origin, coded.reason)) }
             for fix in coded.fixups {
                 fixup(
