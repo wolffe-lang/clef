@@ -293,16 +293,19 @@ the versioned `.set` names an expression reads are resolved first into a small
 override map that shadows the table (`eval.evaluate_over`), and the table is
 never copied per expression. Encoding selection looks a spelling up in an alias
 index built once per assembly (`x86table.alias_index`, `machine.choose_in`),
-never the whole alias table per instruction. The native machine frees nothing
-an assembly allocates until it ends, so a table rebuilt per expression or per
+never the whole alias table per instruction. Allocations in the assembly's
+outer region live until it ends, so a table rebuilt per expression or per
 instruction, in every pass, made memory grow with expressions times symbols and
 with instructions times the 670 alias rows. Preparation also checks expanded
 instructions against a mnemonic index built once per source instead of
-splitting the entire vocabulary for each instruction. The `memory` gate
-(`tools/memory-test`) compares output against GNU as under a 2 GiB address-space
-cap, including a 43,803-line register-to-frame spill fixture. The remaining
-layout-pass allocations and the superlinear label/byte series are separate
-from the mnemonic vocabulary.
+splitting the entire vocabulary for each instruction. Register recognition reads
+canonical spellings without building candidate strings. Preparation parses each
+statement in a scratch region and keeps only the node fields layout uses;
+raw instruction arguments remain in the expanded source instead of in two
+places. Layout passes still carry their own state. The `memory` gate
+(`tools/memory-test`) compares objects against GNU as under a 2 GiB
+address-space cap, checks the bytes held per instruction at two register-only
+sizes and covers a 43,803-line register-to-frame spill fixture.
 
 There is no source or expanded statement count limit. A repeating active macro
 call is refused as a cycle. The 32-level expansion-depth guard remains for

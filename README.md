@@ -120,9 +120,10 @@ See [EXPAND](docs/EXPAND.md) for the expansion contract and
   instructions times a table. The `memory` gate assembles generated sources
   under a 2 GiB address-space cap, compares each with GNU as and bounds the
   assembler's own peak RSS: labels interleaved with byte directives (clef#25),
-  register-only instructions, and compiler-shaped blocks of labels, memory
-  operands and jumps. Four times the instructions may take at most eight times
-  the memory above an empty source's. See [FORMATS](docs/FORMATS.md).
+  register-only instructions at two sizes (with a bytes-per-instruction bound),
+  and compiler-shaped blocks of labels, memory operands and jumps. Four times
+  the instructions may take at most eight times the memory above the empty
+  source's peak. See [FORMATS](docs/FORMATS.md).
 * 128 word-port encoding rows (IN/OUT word forms and GNU as's implicit port
   spellings in both modes, `xorq` in 64-bit mode) match GNU as byte for byte.
   111 refusals are named; 34 of them are spellings GNU as accepts that clef
