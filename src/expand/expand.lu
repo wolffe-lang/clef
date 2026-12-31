@@ -7,6 +7,34 @@ struct Macro {
     body: List[lex.Statement],
 }
 
+struct Call {
+    name: str,
+    definitions: int,
+    arguments: List[str],
+}
+
+fn same_args(a: List[str], b: List[str]) -> bool {
+    if a.len != b.len { return false }
+    for i in 0..a.len {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+// Definitions are append-only, so their count identifies the environment.
+// Output does not affect expansion. Re-entering the same body with the same
+// arguments and definitions must repeat the same calls, even if it emits text.
+fn already_active(active: List[Call], name: str, definitions: int, args: List[str]) -> bool {
+    for frame in active {
+        if frame.name == name &&
+            frame.definitions == definitions &&
+            same_args(frame.arguments, args) {
+            return true
+        }
+    }
+    false
+}
+
 // Copy the payload after unwrapping: wolf 0.2.35 cannot lower a copy of an error row.
 fn lookup(macros: Map[str, Macro], name: str) -> Macro ! {none} {
     let value = macros[name]?
@@ -28,8 +56,7 @@ fn identifier(s: str) -> bool {
     true
 }
 
-fn append(mut out: List[lex.Statement], row: lex.Statement) -> () ! {Syntax(lex.Failure)} {
-    if out.len >= 100000 { return Syntax(failure(row.origin, "expansion_size_exceeded")) }
+fn append(mut out: List[lex.Statement], row: lex.Statement) {
     (mut out).push(copy row)
 }
 
@@ -109,9 +136,9 @@ fn instantiated(
     rows
 }
 
-fn labels(mut out: List[lex.Statement], node: dialect.Node) -> () ! {Syntax(lex.Failure)} {
+fn labels(mut out: List[lex.Statement], node: dialect.Node) {
     for name in node.labels {
-        append(mut out, lex.Statement { text: "{name}:", origin: copy node.origin })?
+        append(mut out, lex.Statement { text: "{name}:", origin: copy node.origin })
     }
 }
 
@@ -119,6 +146,7 @@ fn walk(
     rows: List[lex.Statement],
     mut macros: Map[str, Macro],
     mut out: List[lex.Statement],
+    mut active: List[Call],
     depth: int,
 ) -> () ! {Syntax(lex.Failure)} {
     if depth > 32 {
@@ -163,7 +191,7 @@ fn walk(
                 return Syntax(failure(row.origin, "bad_irp_arguments"))
             }
             let end = boundary(rows, i, ".irp", ".endr")?
-            labels(mut out, node)?
+            labels(mut out, node)
             let body = rows[i + 1..end]
             for n in 1..node.arguments.len {
                 if node.arguments[n].len == 0 {
@@ -177,7 +205,7 @@ fn walk(
                     row.origin,
                     "irp {node.arguments[0]}={node.arguments[n]}",
                 )
-                walk(expanded, mut macros, mut out, depth + 1)?
+                walk(expanded, mut macros, mut out, mut active, depth + 1)?
             }
             i = end + 1
             continue
@@ -186,7 +214,7 @@ fn walk(
             return Syntax(failure(row.origin, "unexpected_{node.name}"))
         }
         let definition = lookup(macros, node.name) else {
-            append(mut out, row)?
+            append(mut out, row)
             i += 1
             continue
         }
@@ -204,9 +232,15 @@ fn walk(
             }
             bindings[macro_copy.parameters[n]] = args[n]
         }
-        labels(mut out, node)?
+        let definitions = macros.len
+        if already_active(active, node.name, definitions, args) {
+            return Syntax(failure(row.origin, "expansion_cycle {node.name}"))
+        }
+        labels(mut out, node)
         let expanded = instantiated(macro_copy.body, bindings, row.origin, "macro {node.name}")
-        walk(expanded, mut macros, mut out, depth + 1)?
+        (mut active).push(Call { name: node.name, definitions: definitions, arguments: args })
+        walk(expanded, mut macros, mut out, mut active, depth + 1)?
+        let _ = (mut active).pop() else Call { name: "", definitions: 0, arguments: [] }
         i += 1
     }
 }
@@ -216,7 +250,8 @@ pub fn source(text: str, file: str) -> List[lex.Statement] ! {Syntax(lex.Failure
     let rows = lex.source(text, file)?
     var macros = Map[str, Macro]()
     var out = List[lex.Statement]()
-    walk(rows, mut macros, mut out, 0)?
+    var active = List[Call]()
+    walk(rows, mut macros, mut out, mut active, 0)?
     out
 }
 
