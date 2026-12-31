@@ -304,8 +304,10 @@ cap, including a 43,803-line register-to-frame spill fixture. The remaining
 layout-pass allocations and the superlinear label/byte series are separate
 from the mnemonic vocabulary.
 
-Limits are explicit: 100,000 expanded statements, macro depth 32, expression
-depth 128, `.set` dependency depth 256, and 64 layout passes plus one per
+There is no source or expanded statement count limit. A repeating active macro
+call is refused as a cycle. The 32-level expansion-depth guard remains for
+recursion without a repeating state (see [EXPAND](EXPAND.md)). Other limits are
+expression depth 128, `.set` dependency depth 256, and 64 layout passes plus one per
 relaxable jump (growth alone ends relaxation). Serialized objects
 are limited to 64 MiB; section counters are bounded by 2,147,483,647 bytes.
 Unsupported macro defaults, keyword/variadic arguments and unsupported directives

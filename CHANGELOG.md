@@ -16,6 +16,9 @@
 
 ### Fixed
 
+- Accept ordinary and macro-expanded sources above 100,000 statements (clef#39).
+  Report a repeating active macro call as a cycle instead of waiting for the
+  expansion-depth guard.
 - Assembly memory no longer grows with expressions times symbols, nor by the
   whole alias table per instruction (clef#25). Layout evaluated every operand
   and directive expression against a fresh copy of the symbol table, and chose

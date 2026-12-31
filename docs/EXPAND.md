@@ -32,8 +32,13 @@ another assembler's later instruction-selection policy on arbitrary input.
 
 Unknown directives, mnemonics and operand forms are refused by name. Defaults,
 keyword/variadic macro arguments and unsupported expansion modes are not
-silently accepted. Limits are 32 expansion levels and 100,000 emitted statements;
-cyclic `.set` definitions and nonconvergent layout are errors.
+silently accepted. There is no limit on the number of source or emitted
+statements. Re-entering an active macro with the same bound arguments and the
+same macro definitions is an `expansion_cycle`, even if the macro has already
+emitted statements. Recursive calls with changing arguments or definitions
+may not repeat a state; the 32-level expansion guard still stops unbounded
+nesting with `expansion_depth_exceeded`. Both errors retain the source location
+and invocation chain. Cyclic `.set` definitions and nonconvergent layout are errors.
 
 `--expand` does not create an object and cannot be combined with `-o` or
 `--provenance`. Source/expansion/layout errors exit 1; invalid option combinations
