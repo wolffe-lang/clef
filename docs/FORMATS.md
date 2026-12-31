@@ -302,10 +302,12 @@ splitting the entire vocabulary for each instruction. Register recognition reads
 canonical spellings without building candidate strings. Preparation parses each
 statement in a scratch region and keeps only the node fields layout uses;
 raw instruction arguments remain in the expanded source instead of in two
-places. Layout passes still carry their own state. The `memory` gate
-(`tools/memory-test`) compares objects against GNU as under a 2 GiB
-address-space cap, checks the bytes held per instruction at two register-only
-sizes and covers a 43,803-line register-to-frame spill fixture.
+places. Each layout pass works in a scratch region, and only what the next pass
+or the output reads is copied out of it; a finished pass's own copy is still held
+until the assembly ends. The `memory` gate (`tools/memory-test`) compares
+objects against GNU as under a 2 GiB address-space cap, checks the bytes held
+per instruction at two register-only sizes and covers a 43,803-line
+register-to-frame spill fixture.
 
 There is no source or expanded statement count limit. A repeating active macro
 call is refused as a cycle. The 32-level expansion-depth guard remains for
