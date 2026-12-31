@@ -114,6 +114,45 @@ fn remember(mut out: List[str], mut seen: Map[str, bool], name: str) {
     (mut out).push(name)
 }
 
+/// Whether an expression holds a `1b` or `2f` form, the only thing `local_expression` rewrites.
+/// A literal that does not close also answers yes, so that the rewrite refuses it.
+fn numeric_reference(s: str) -> bool {
+    var i = 0
+    while i < s.len {
+        let c = s.bytes()[i] as int
+        if c == 39 || c == 34 {
+            i = lex.literal_end(s, i) else { return true }
+            continue
+        }
+        if !identifier_byte(c) { i += 1; continue }
+        let start = i
+        while i < s.len && identifier_byte(s.bytes()[i] as int) { i += 1 }
+        let token = s[start..i]
+        if token.len > 1 &&
+            (token.ends_with("b") || token.ends_with("f")) &&
+            digits(token[0..token.len - 1]) {
+            return true
+        }
+    }
+    false
+}
+
+/// `remember` for every symbol name an expression reads, without listing them first.
+fn remember_names(mut out: List[str], mut seen: Map[str, bool], s: str) {
+    var i = 0
+    while i < s.len {
+        let c = s.bytes()[i] as int
+        if c == 39 || c == 34 {
+            i = lex.literal_end(s, i) else { return }
+            continue
+        }
+        if !identifier_byte(c) { i += 1; continue }
+        let start = i
+        while i < s.len && identifier_byte(s.bytes()[i] as int) { i += 1 }
+        if (c < 48 || c > 57) && s[start..i] != "." { remember(mut out, mut seen, s[start..i]) }
+    }
+}
+
 // Keep only what layout reads. Raw instruction arguments remain in the
 // corresponding expanded row; directives still carry their argument list.
 fn prepared_node(row: lex.Statement, mnemonics: Map[str, bool]) -> dialect.Node ! Errors {
@@ -184,59 +223,69 @@ fn prepare(text: str, file: str) -> Prepared ! Errors {
     var label_order = Map[str, int]()
     for i in 0..nodes.len {
         if !has_symbol_work(nodes[i]) { continue }
-        var node = copy nodes[i]
-        for j in 0..node.labels.len {
-            var name = node.labels[j]
+        for j in 0..nodes[i].labels.len {
+            var name = nodes[i].labels[j]
             if digits(name) {
                 let count = counts[name] else 0
                 counts[name] = count + 1
                 name = ".Lclef.numeric.{name}.{count}"
-                node.labels[j] = name
+                nodes[i].labels[j] = name
             }
             if definitions[name] else false {
-                return Assembly(failure(node.origin, "duplicate_label {name}: GNU as §5.1"))
+                return Assembly(failure(nodes[i].origin, "duplicate_label {name}: GNU as §5.1"))
             }
             definitions[name] = true
             label_order[name] = i
             remember(mut names, mut seen, name)
         }
-        if node.name == ".globl" {
-            for name in node.arguments { globals[name] = true; remember(mut names, mut seen, name) }
+        if nodes[i].name == ".globl" {
+            for name in nodes[i].arguments {
+                globals[name] = true
+                remember(mut names, mut seen, name)
+            }
         }
-        if node.name == ".set" || node.name == ".type" || node.name == ".size" {
-            remember(mut names, mut seen, node.arguments[0])
+        if nodes[i].name == ".set" || nodes[i].name == ".type" || nodes[i].name == ".size" {
+            remember(mut names, mut seen, nodes[i].arguments[0])
         }
-        if node.name == ".type" {
-            let kind = match node.arguments[1] {
+        if nodes[i].name == ".type" {
+            let kind = match nodes[i].arguments[1] {
                 "@function" => 2,
                 "@object" => 1,
                 "@notype" => 0,
                 _ => {
-                    return Assembly(failure(node.origin, "unsupported_symbol_type: GNU as §7 Type"))
+                    return Assembly(
+                        failure(nodes[i].origin, "unsupported_symbol_type: GNU as §7 Type"),
+                    )
                 },
             }
-            kinds[node.arguments[0]] = kind
+            kinds[nodes[i].arguments[0]] = kind
         }
-        for j in 0..node.arguments.len {
-            if expression_argument(node.name, j) && node.arguments[j].len > 0 {
-                node.arguments[j] = local_expression(node.arguments[j], locals, i, node.origin)?
-                for name in names_in(node.arguments[j]) { remember(mut names, mut seen, name) }
-            }
-        }
-        for j in 0..node.operands.len {
-            if node.operands[j].kind != "register" {
-                node.operands[j].displacement = local_expression(
-                    node.operands[j].displacement,
-                    locals,
-                    i,
-                    node.origin,
-                )?
-                for name in names_in(node.operands[j].displacement) {
-                    remember(mut names, mut seen, name)
+        for j in 0..nodes[i].arguments.len {
+            if expression_argument(nodes[i].name, j) && nodes[i].arguments[j].len > 0 {
+                if numeric_reference(nodes[i].arguments[j]) {
+                    nodes[i].arguments[j] = local_expression(
+                        nodes[i].arguments[j],
+                        locals,
+                        i,
+                        nodes[i].origin,
+                    )?
                 }
+                remember_names(mut names, mut seen, nodes[i].arguments[j])
             }
         }
-        nodes[i] = node
+        for j in 0..nodes[i].operands.len {
+            if nodes[i].operands[j].kind != "register" {
+                if numeric_reference(nodes[i].operands[j].displacement) {
+                    nodes[i].operands[j].displacement = local_expression(
+                        nodes[i].operands[j].displacement,
+                        locals,
+                        i,
+                        nodes[i].origin,
+                    )?
+                }
+                remember_names(mut names, mut seen, nodes[i].operands[j].displacement)
+            }
+        }
     }
     check_set_cycles(nodes)?
     Prepared {
