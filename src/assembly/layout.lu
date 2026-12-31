@@ -511,7 +511,10 @@ fn run_pass(
             }
             add_bytes(mut pass, encoded.data, node.origin)?
             pass.raw_tail[pass.current] = false
-            (mut pass.forms).push("{node.name}|{form.family}|{form.role}|{form.bits}|{pass.mode}")
+            if final {
+                (mut pass.
+                    forms).push("{node.name}|{form.family}|{form.role}|{form.bits}|{pass.mode}")
+            }
         } else if node.kind == "directive" {
             let args = copy node.arguments
             if node.name == ".section" ||
@@ -650,7 +653,7 @@ fn run_pass(
         (mut pass.selected).push(selected)
         (mut pass.wide).push(wide)
         (mut pass.set_values).push(set_value)
-        if length > 0 && pass.sections[current].kind != 8 {
+        if final && length > 0 && pass.sections[current].kind != 8 {
             (mut pass.ranges).push(Range {
                 section: section,
                 offset: start,
@@ -674,6 +677,107 @@ fn run_pass(
         }
     }
     pass
+}
+
+/// What leaves one pass's scratch region: the pass, or its refusal.
+struct Turn {
+    pass: Pass,
+    refused: bool,
+    origin: lex.Origin,
+    reason: str,
+}
+
+fn no_pass() -> Pass {
+    Pass {
+        sections: [],
+        raw_tail: [],
+        current: 0,
+        mode: 64,
+        symbols: Map[str, eval.Value](),
+        sizes: Map[str, int](),
+        sets: Map[str, bool](),
+        set_values: [],
+        dots: [],
+        lengths: [],
+        selected: [],
+        wide: [],
+        aligns: [],
+        align_counts: Map[str, int](),
+        relocations: [],
+        forms: [],
+        ranges: [],
+    }
+}
+
+fn try_pass(
+    prepared: Prepared,
+    forms: List[x86table.Form],
+    aliases: Map[str, x86table.Alias],
+    old: Map[str, eval.Value],
+    old_lengths: List[int],
+    old_selected: List[List[bool]],
+    old_dots: List[eval.Value],
+    old_wide: List[bool],
+    old_aligns: List[int],
+    stage: int,
+    final: bool,
+) -> Turn {
+    let pass = run_pass(
+        prepared,
+        forms,
+        aliases,
+        old,
+        old_lengths,
+        old_selected,
+        old_dots,
+        old_wide,
+        old_aligns,
+        stage,
+        final,
+    ) else |e| match e {
+        Assembly(f) => {
+            return Turn { pass: no_pass(), refused: true, origin: copy f.origin, reason: f.reason }
+        },
+    }
+    Turn {
+        pass: pass,
+        refused: false,
+        origin: lex.Origin { file: "", line: 0, chain: "" },
+        reason: "",
+    }
+}
+
+/// One pass, with its working memory given back when it ends: only the pass is copied out.
+fn scoped_pass(
+    prepared: Prepared,
+    forms: List[x86table.Form],
+    aliases: Map[str, x86table.Alias],
+    old: Map[str, eval.Value],
+    old_lengths: List[int],
+    old_selected: List[List[bool]],
+    old_dots: List[eval.Value],
+    old_wide: List[bool],
+    old_aligns: List[int],
+    stage: int,
+    final: bool,
+) -> Pass ! Errors {
+    let turn = copy region pass_scratch {
+        try_pass(
+            prepared,
+            forms,
+            aliases,
+            old,
+            old_lengths,
+            old_selected,
+            old_dots,
+            old_wide,
+            old_aligns,
+            stage,
+            final,
+        )
+    }
+    if turn.refused { return Assembly(failure(turn.origin, turn.reason)) }
+    turn.pass
 }
 
 fn same_layout(a: Pass, b: Pass, names: List[str]) -> bool {
@@ -772,7 +876,7 @@ pub fn assemble_options(text: str, file: str, with_provenance: bool) -> Result !
         )
     }
     let aliases = x86table.alias_index()
-    let discovered = run_pass(
+    let discovered = scoped_pass(
         prepared,
         forms,
         aliases,
@@ -785,7 +889,7 @@ pub fn assemble_options(text: str, file: str, with_provenance: bool) -> Result !
         DISCOVER,
         false,
     )?
-    var previous = run_pass(
+    var previous = scoped_pass(
         prepared,
         forms,
         aliases,
@@ -804,7 +908,7 @@ pub fn assemble_options(text: str, file: str, with_provenance: bool) -> Result !
     var count = 2
     var stable = false
     while count < 64 + branches {
-        var next = run_pass(
+        var next = scoped_pass(
             prepared,
             forms,
             aliases,
@@ -830,7 +934,7 @@ pub fn assemble_options(text: str, file: str, with_provenance: bool) -> Result !
             ),
         )
     }
-    var final = run_pass(
+    var final = scoped_pass(
         prepared,
         forms,
         aliases,
