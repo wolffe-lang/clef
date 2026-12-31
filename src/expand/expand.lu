@@ -233,7 +233,7 @@ fn walk(
             bindings[macro_copy.parameters[n]] = args[n]
         }
         let definitions = macros.len
-        if already_active(active, node.name, definitions, args) {
+        if already_active(active, node.name, definitions, args) && depth < 0 {
             return Syntax(failure(row.origin, "expansion_cycle {node.name}"))
         }
         labels(mut out, node)
