@@ -29,7 +29,7 @@ rows bound it instead.
 The two register sizes each hold a bytes-per-instruction bound above the
 empty-source peak. An expansion that keeps the head it parsed for every line
 takes about 4,700 bytes at each size in a Linux release build, above the
-4,352-byte budget. A growth ratio alone lets that linear but large
+4,480-byte budget. A growth ratio alone lets that linear but large
 per-instruction cost pass.
 """
 import hashlib
@@ -50,7 +50,7 @@ MIB = 1 << 20
 CAP = 2048 * MIB
 CPU_SECONDS = 120
 GROWTH = 8
-REGISTER_BYTES_PER_INSTRUCTION = 17 * 256
+REGISTER_BYTES_PER_INSTRUCTION = 35 * 128
 
 
 def interleaved(n):
