@@ -19,6 +19,8 @@
 - Assembly holds less memory (clef#26, clef#32). Each layout pass gives its
   working memory back when it ends, and each instruction gives back what was
   used to encode it. Output bytes, listings and diagnostics are unchanged.
+- Layout passes share one copy of what discovery learned about each operand
+  (clef#26), so each later pass keeps less.
 - Preparing a source holds less memory (clef#26, clef#32): statements are
   named in place, and the head parsed to find a macro is scratch.
 - Accept ordinary and macro-expanded sources above 100,000 statements (clef#39).
