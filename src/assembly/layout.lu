@@ -752,7 +752,8 @@ fn run_pass(
         }
         let length = if pass.current == current then pass.sections[current].size - start else 0
         (mut pass.lengths).push(length)
-        (mut pass.selected).push(selected)
+        // Every later pass reads the facts discovery recorded, so only discovery keeps them.
+        if stage == DISCOVER { (mut pass.selected).push(selected) }
         (mut pass.wide).push(wide)
         (mut pass.set_values).push(set_value)
         if final && length > 0 && pass.sections[current].kind != 8 {
@@ -1016,7 +1017,7 @@ pub fn assemble_options(text: str, file: str, with_provenance: bool) -> Result !
             aliases,
             previous.symbols,
             previous.lengths,
-            previous.selected,
+            discovered.selected,
             previous.dots,
             previous.wide,
             discovered.aligns,
@@ -1042,7 +1043,7 @@ pub fn assemble_options(text: str, file: str, with_provenance: bool) -> Result !
         aliases,
         previous.symbols,
         previous.lengths,
-        previous.selected,
+        discovered.selected,
         previous.dots,
         previous.wide,
         discovered.aligns,
