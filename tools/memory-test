@@ -26,11 +26,11 @@ no growth row: with the copy gone its memory still grows about seven times at
 four times the pairs, a residual this change does not explain; its two size
 rows bound it instead.
 
-The two register sizes each hold a bytes-per-instruction bound above the
-empty-source peak. An expansion that keeps the head it parsed for every line
-takes about 4,700 bytes at each size in a Linux release build, above the
-4,480-byte budget. A growth ratio alone lets that linear but large
-per-instruction cost pass.
+The two register sizes and the spill source each hold a bound on the bytes the
+assembly keeps per instruction. target/held-cli counts them: a region's ledger
+around the whole assembly, less the empty source's. Scratch regions that are
+given back do not count. The count is a property of the program and its input,
+so unlike peak memory it is the same on every host and needs little margin.
 """
 import hashlib
 import json
@@ -50,7 +50,10 @@ MIB = 1 << 20
 CAP = 2048 * MIB
 CPU_SECONDS = 120
 GROWTH = 8
-REGISTER_BYTES_PER_INSTRUCTION = 35 * 128
+HELD = ROOT / 'target/held-cli'
+# Bytes kept per instruction: about 5% above what the program keeps now (3,530 and 3,915). An
+# expansion that keeps the head it parsed for every line keeps 3,980 and 4,368.
+HELD_ROWS = [('registers-2000', 2000, 3712), ('registers-8000', 8000, 3712), ('mov-heavy-43106', 43106, 4096)]
 
 
 def interleaved(n):
@@ -107,6 +110,32 @@ def measure(argv, stem):
             'parent_floor': int(floor), 'stderr': errpath.read_text(errors='replace')[:300]}
 
 
+def charged(source):
+    if not HELD.exists():
+        return None
+    p = subprocess.run([str(HELD), str(source)], capture_output=True, text=True, timeout=CPU_SECONDS)
+    return int(p.stdout) if p.returncode == 0 and p.stdout.strip().isdigit() else None
+
+
+def held_rows(results, failed):
+    empty = charged(OUT / 'empty.s')
+    for source, count, bound in HELD_ROWS:
+        name = f'held-{source}'
+        total = None if empty is None else charged(OUT / f'{source}.s')
+        if total is None:
+            print(f'FAIL {name} not counted: {HELD.name} is missing or refused the source', flush=True)
+            failed.append(name)
+            continue
+        per_instruction = (total - empty + count - 1) // count
+        ok = per_instruction <= bound
+        results[name] = {'name': name, 'instructions': count, 'bytes_per_instruction': per_instruction,
+                         'bound': bound, 'charged': total, 'empty': empty, 'pass': ok}
+        print(f'{"PASS" if ok else "FAIL"} {name} bytes_per_instruction={per_instruction}'
+              f' bound={bound} charged={total} empty={empty}', flush=True)
+        if not ok:
+            failed.append(name)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
@@ -142,24 +171,7 @@ def main():
         if reason:
             failed.append(name)
     base = results['empty']['peak_rss'] if results['empty']['pass'] else None
-    for row in [results['registers-2000'], results['registers-8000']]:
-        name = f'held-{row["name"]}'
-        count = row['size']
-        if base is None or not row['pass']:
-            print(f'FAIL {name} not measured: the baseline or size row failed', flush=True)
-            failed.append(name)
-            continue
-        held = max(0, row['peak_rss'] - base)
-        per_instruction = (held + count - 1) // count
-        ok = per_instruction <= REGISTER_BYTES_PER_INSTRUCTION
-        results[name] = {'name': name, 'instructions': count, 'bytes_per_instruction': per_instruction,
-                         'bound': REGISTER_BYTES_PER_INSTRUCTION, 'clef_peak': row['peak_rss'],
-                         'gas_peak': row['gas_peak_rss'], 'pass': ok}
-        print(f'{"PASS" if ok else "FAIL"} {name} bytes_per_instruction={per_instruction}'
-              f' bound={REGISTER_BYTES_PER_INSTRUCTION} clef_peak={row["peak_rss"]}'
-              f' gas_peak={row["gas_peak_rss"]}', flush=True)
-        if not ok:
-            failed.append(name)
+    held_rows(results, failed)
     for family in ('registers', 'operands'):
         small, large = [results[row[0]] for row in ROWS if row[1] == family]
         name = f'growth-{family}'
@@ -178,7 +190,7 @@ def main():
         if reason:
             failed.append(name)
     (OUT / 'memory.json').write_text(json.dumps(results, indent=2, sort_keys=True) + '\n')
-    print(f'memory: {len(ROWS) + 4} rows, {len(failed)} failed', flush=True)
+    print(f'memory: {len(ROWS) + len(HELD_ROWS) + 2} rows, {len(failed)} failed', flush=True)
     return 1 if failed else 0
 
 

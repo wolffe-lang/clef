@@ -15,6 +15,7 @@ commands=[('planner',['python3','ci/tiers-test.py']),('fetch-retry',['python3','
  ('dialect-build',[str(W),'build','--deny-warnings','tests/dialect-cli/main.lu','-o','target/dialect-cli']),
  ('assembly-build',[str(W),'build','--deny-warnings','tests/assembly-cli/main.lu','-o','target/assembly-cli']),
  ('table-build',[str(W),'build','--deny-warnings','tests/table-cli/main.lu','-o','target/table-cli']),
+ ('held-build',[str(W),'build','--deny-warnings','tests/held-cli/main.lu','-o','target/held-cli']),
  ('unit',[str(W),'test','--deny-warnings','src']),
  ('native-logic',['tools/native-logic-test']),
  ('checked',[str(W),'conform-run','src/proof_test.lu','--checked','--json']),
