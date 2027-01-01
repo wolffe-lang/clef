@@ -225,7 +225,7 @@ fn prepare(text: str, file: str) -> Prepared ! Errors {
                 locals[label] = sites
             }
         }
-        (mut nodes).push(node)
+        (mut nodes).push(take node)
     }
     var counts = Map[str, int]()
     var globals = Map[str, bool]()
