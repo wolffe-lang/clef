@@ -51,9 +51,9 @@ CAP = 2048 * MIB
 CPU_SECONDS = 120
 GROWTH = 8
 HELD = ROOT / 'target/held-cli'
-# Bytes kept per instruction. Layout passes that share discovery's operand facts keep about 3,280
-# and 3,670; a pass that keeps its own copy of them keeps about 3,530 and 3,915.
-HELD_ROWS = [('registers-2000', 2000, 3392), ('registers-8000', 8000, 3392), ('mov-heavy-43106', 43106, 3776)]
+# Bytes kept per instruction. About 3,280 and 3,665 are kept; building an empty statement outside
+# its scratch region before filling it in keeps about 3,360 and 3,745.
+HELD_ROWS = [('registers-2000', 2000, 3320), ('registers-8000', 8000, 3320), ('mov-heavy-43106', 43106, 3704)]
 
 
 def interleaved(n):
